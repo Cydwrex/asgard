@@ -1,0 +1,273 @@
+"""Repositories: the only code that writes analysis data to the database."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from asgard.core.canonical import canonical_json, sha256_hex
+from asgard.core.enums import EntryType, HashAlgorithm, ReadStatus, RunStatus, RunType
+from asgard.core.errors import IntegrityViolationError
+from asgard.core.models import FileMetadata, FileRecord
+from asgard.core.session import AnalysisSession
+from asgard.core.timeutil import utc_now_iso
+from asgard.storage.audit import AuditEvent, AuditLog
+from asgard.storage.database import Database
+from asgard.storage.rowhash import FILE_RECORD_TABLES, RUN_TABLES, insert_hashed
+
+
+@dataclass(frozen=True, slots=True)
+class RunRow:
+    """A row of ``analysis_runs``."""
+
+    id: str
+    run_type: RunType
+    status: RunStatus
+    target_path: str
+    hash_algorithms: tuple[HashAlgorithm, ...]
+    started_at: str
+    finished_at: str | None
+    result_digest: str | None
+    sealed_at: str | None
+    summary: dict[str, Any] | None
+
+    @property
+    def sealed(self) -> bool:
+        """True once the run can no longer change."""
+        return self.sealed_at is not None
+
+
+def compute_result_digest(conn: sqlite3.Connection, run_id: str) -> tuple[str, int]:
+    """Digest over every result row of a run.
+
+    Lines ``"<table>:<id>:<row_hash>"`` ordered by table name then id are
+    hashed together. Returns the digest and the number of rows covered.
+    """
+    lines: list[str] = []
+    for table in sorted(RUN_TABLES + FILE_RECORD_TABLES):
+        if table in RUN_TABLES:
+            sql = f"SELECT id, row_hash FROM {table} WHERE run_id = ? ORDER BY id"
+        else:
+            sql = (
+                f"SELECT t.id, t.row_hash FROM {table} t "
+                "JOIN file_records f ON f.id = t.file_record_id "
+                "WHERE f.run_id = ? ORDER BY t.id"
+            )
+        lines.extend(f"{table}:{r[0]}:{r[1]}" for r in conn.execute(sql, (run_id,)))
+    return sha256_hex("\n".join(lines)), len(lines)
+
+
+class RunRepository:
+    """Creates, finishes and seals analysis runs."""
+
+    def __init__(self, db: Database, audit: AuditLog) -> None:
+        self._db = db
+        self._audit = audit
+
+    def create(
+        self,
+        session: AnalysisSession,
+        run_type: RunType,
+        target_path: str,
+        algorithms: Iterable[HashAlgorithm],
+        parameters: Mapping[str, Any] | None = None,
+    ) -> str:
+        """Insert a RUNNING run and log ``RUN_STARTED``; returns the run id."""
+        env = session.environment
+        algos = ",".join(a.value for a in algorithms)
+        params = dict(parameters or {})
+        with self._db.transaction() as tx:
+            tx.execute(
+                "INSERT INTO analysis_runs (id, run_type, status, target_path, hash_algorithms,"
+                " actor, os_name, os_version, hostname, app_version, environment_json,"
+                " parameters_json, started_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    session.run_id, run_type.value, RunStatus.RUNNING.value, target_path, algos,
+                    session.actor, env.os_name, env.os_version, env.hostname, env.app_version,
+                    canonical_json(env.as_dict()), canonical_json(params), session.started_at,
+                ),
+            )  # fmt: skip
+            self._audit.append(
+                AuditEvent.RUN_STARTED,
+                {"run_type": run_type.value, "target_path": target_path,
+                 "hash_algorithms": algos, "parameters": params},
+                run_id=session.run_id, actor=session.actor, conn=tx,
+            )  # fmt: skip
+        return session.run_id
+
+    def finish(
+        self, run_id: str, status: RunStatus, summary: Mapping[str, Any] | None = None
+    ) -> None:
+        """Record the end of a run and log ``RUN_FINISHED``."""
+        finished = utc_now_iso()
+        summary_json = canonical_json(dict(summary or {}))
+        with self._db.transaction() as tx:
+            cur = tx.execute(
+                "UPDATE analysis_runs SET status = ?, finished_at = ?, summary_json = ?"
+                " WHERE id = ? AND finished_at IS NULL",
+                (status.value, finished, summary_json, run_id),
+            )
+            if cur.rowcount != 1:
+                raise IntegrityViolationError(f"run {run_id} does not exist or already finished")
+            self._audit.append(
+                AuditEvent.RUN_FINISHED,
+                {"status": status.value, "summary": json.loads(summary_json)},
+                run_id=run_id, conn=tx,
+            )  # fmt: skip
+
+    def seal(self, run_id: str) -> str:
+        """Freeze a finished run: store its result digest and log ``RUN_SEALED``.
+
+        After this, database triggers reject any change to the run's rows.
+        Returns the result digest.
+        """
+        with self._db.transaction() as tx:
+            row = tx.execute(
+                "SELECT finished_at, sealed_at FROM analysis_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            if row is None:
+                raise IntegrityViolationError(f"run {run_id} does not exist")
+            if row["finished_at"] is None:
+                raise IntegrityViolationError("a run must be finished before it is sealed")
+            if row["sealed_at"] is not None:
+                raise IntegrityViolationError(f"run {run_id} is already sealed")
+            digest, count = compute_result_digest(tx, run_id)
+            sealed_at = utc_now_iso()
+            tx.execute(
+                "UPDATE analysis_runs SET result_digest = ?, sealed_at = ? WHERE id = ?",
+                (digest, sealed_at, run_id),
+            )
+            self._audit.append(
+                AuditEvent.RUN_SEALED,
+                {"result_digest": digest, "rows": count, "sealed_at": sealed_at},
+                run_id=run_id, conn=tx,
+            )  # fmt: skip
+        return digest
+
+    def get(self, run_id: str) -> RunRow | None:
+        """Load one run."""
+        r = self._db.conn.execute("SELECT * FROM analysis_runs WHERE id = ?", (run_id,)).fetchone()
+        if r is None:
+            return None
+        return RunRow(
+            id=r["id"],
+            run_type=RunType(r["run_type"]),
+            status=RunStatus(r["status"]),
+            target_path=r["target_path"],
+            hash_algorithms=tuple(HashAlgorithm(a) for a in r["hash_algorithms"].split(",") if a),
+            started_at=r["started_at"],
+            finished_at=r["finished_at"],
+            result_digest=r["result_digest"],
+            sealed_at=r["sealed_at"],
+            summary=json.loads(r["summary_json"]) if r["summary_json"] else None,
+        )
+
+
+def _record_values(run_id: str, rec: FileRecord) -> dict[str, Any]:
+    m = rec.metadata
+    return {
+        "run_id": run_id,
+        "rel_path": rec.rel_path,
+        "entry_type": rec.entry_type.value,
+        "read_status": rec.read_status.value,
+        "size": m.size if m else None,
+        "sha256": rec.hashes.get(HashAlgorithm.SHA256),
+        "sha512": rec.hashes.get(HashAlgorithm.SHA512),
+        "mtime_ns": m.mtime_ns if m else None,
+        "atime_ns": m.atime_ns if m else None,
+        "ctime_ns": m.ctime_ns if m else None,
+        "birthtime_ns": m.birthtime_ns if m else None,
+        "mode": m.mode if m else None,
+        "uid": m.uid if m else None,
+        "gid": m.gid if m else None,
+        "owner": m.owner if m else None,
+        "grp": m.group if m else None,
+        "readonly": None if m is None or m.readonly is None else int(m.readonly),
+        "unsupported": canonical_json(list(m.unsupported)) if m else None,
+        "symlink_target": rec.symlink_target,
+        "error_code": rec.error_code,
+        "error_message": rec.error_message,
+    }
+
+
+class FileRecordRepository:
+    """Stores and loads :class:`FileRecord` rows of a run."""
+
+    def __init__(self, db: Database, audit: AuditLog) -> None:
+        self._db = db
+        self._audit = audit
+
+    def add_many(self, run_id: str, records: Iterable[FileRecord], batch_size: int = 500) -> int:
+        """Insert records in batches; each failed entry is also logged as ``FILE_ERROR``.
+
+        Returns the number of rows written.
+        """
+        written = 0
+        batch: list[FileRecord] = []
+
+        def flush() -> None:
+            nonlocal written
+            with self._db.transaction() as tx:
+                for rec in batch:
+                    insert_hashed(tx, "file_records", _record_values(run_id, rec))
+                    if rec.read_status is ReadStatus.ERROR:
+                        self._audit.append(
+                            AuditEvent.FILE_ERROR,
+                            {"rel_path": rec.rel_path, "error_code": rec.error_code,
+                             "error_message": rec.error_message},
+                            run_id=run_id, conn=tx,
+                        )  # fmt: skip
+            written += len(batch)
+            batch.clear()
+
+        for rec in records:
+            batch.append(rec)
+            if len(batch) >= batch_size:
+                flush()
+        if batch:
+            flush()
+        return written
+
+    def list_for_run(self, run_id: str) -> list[FileRecord]:
+        """Load all records of a run ordered by path."""
+        rows = self._db.conn.execute(
+            "SELECT * FROM file_records WHERE run_id = ? ORDER BY rel_path", (run_id,)
+        ).fetchall()
+        return [self._to_record(r) for r in rows]
+
+    @staticmethod
+    def _to_record(r: sqlite3.Row) -> FileRecord:
+        metadata = None
+        if r["mtime_ns"] is not None:
+            metadata = FileMetadata(
+                size=r["size"],
+                mtime_ns=r["mtime_ns"],
+                atime_ns=r["atime_ns"],
+                ctime_ns=r["ctime_ns"],
+                birthtime_ns=r["birthtime_ns"],
+                mode=r["mode"],
+                uid=r["uid"],
+                gid=r["gid"],
+                owner=r["owner"],
+                group=r["grp"],
+                readonly=None if r["readonly"] is None else bool(r["readonly"]),
+                unsupported=tuple(json.loads(r["unsupported"] or "[]")),
+            )
+        hashes: dict[HashAlgorithm, str] = {}
+        if r["sha256"]:
+            hashes[HashAlgorithm.SHA256] = r["sha256"]
+        if r["sha512"]:
+            hashes[HashAlgorithm.SHA512] = r["sha512"]
+        return FileRecord(
+            rel_path=r["rel_path"],
+            entry_type=EntryType(r["entry_type"]),
+            read_status=ReadStatus(r["read_status"]),
+            metadata=metadata,
+            hashes=hashes,
+            symlink_target=r["symlink_target"],
+            error_code=r["error_code"],
+            error_message=r["error_message"],
+        )
