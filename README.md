@@ -67,7 +67,7 @@ with Database("asgard.db") as db:
 
 ## What phase 4 adds
 
-- `asgard.gui` - PySide6 desktop shell (Fusion style + QSS; since 0.1.0 a navy and white theme,
+- `asgard.gui` - PySide6 desktop shell (Fusion style + QSS; since 0.2.0 a navy and white theme,
   status colours checked for at least 4.5:1 contrast).
 - Working pages: Dashboard, File Integrity (baseline + compare, colour-coded
   result filters, search, detail view), Metadata, History & Audit (run list,
