@@ -98,10 +98,11 @@ report will contain.
 
 ## Packaged builds (phase 8)
 
-- Builds are made on GitHub's `windows-latest` and `ubuntu-latest` runners
-  (x86-64 only). The Linux build needs a glibc at least as new as the build
-  machine's (printed in the CI log; Ubuntu 24.04 / glibc 2.39 at the time of
-  writing) plus the usual X11/Wayland, EGL and fontconfig libraries.
+- Builds are made on GitHub's `windows-latest` and `ubuntu-24.04` runners
+  (x86-64 only). The Linux build needs glibc 2.39 or newer (Ubuntu 24.04,
+  Debian 13, Fedora 40 and later; the CI log prints the build machine's
+  version) plus the usual X11/Wayland, EGL and fontconfig libraries. Older
+  distributions can install from source with pip instead.
 - The Windows build is not code-signed (no certificate), so SmartScreen may
   warn. `asgard.exe` has no console; use `asgard-cli.exe` for `--version`
   and `--self-check`.
