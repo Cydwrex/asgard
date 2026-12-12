@@ -17,6 +17,7 @@ import ctypes
 import ctypes.util
 import os
 import stat
+import sys
 from functools import lru_cache
 from typing import BinaryIO
 
@@ -93,6 +94,8 @@ def read_birthtime_ns(path: str) -> int | None:
 
 @lru_cache(maxsize=4096)
 def _user_name(uid: int) -> str | None:
+    if sys.platform == "win32":  # pwd does not exist on Windows (keeps mypy happy there)
+        return None
     try:
         import pwd
 
@@ -103,6 +106,8 @@ def _user_name(uid: int) -> str | None:
 
 @lru_cache(maxsize=4096)
 def _group_name(gid: int) -> str | None:
+    if sys.platform == "win32":  # grp does not exist on Windows
+        return None
     try:
         import grp
 
