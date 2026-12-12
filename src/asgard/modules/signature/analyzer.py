@@ -78,7 +78,13 @@ def availability() -> tuple[bool, str]:
     try:
         import signify.authenticode  # noqa: F401
     except Exception as exc:  # ImportError or oscrypto's LibraryNotFoundError
-        return False, f"signature checking is unavailable: {type(exc).__name__}: {exc}"
+        hint = ""
+        if type(exc).__name__ == "LibraryNotFoundError":
+            hint = (
+                " (oscrypto 1.3.0, used by signify, cannot read OpenSSL version numbers "
+                "with two-digit parts such as 3.0.13)"
+            )
+        return False, f"Signature checking needs signify: {type(exc).__name__}: {exc}{hint}"
     return True, "signify is available"
 
 

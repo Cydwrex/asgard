@@ -91,7 +91,7 @@ class SignaturePage(Page):
         if not self.available:
             self.run_button.setEnabled(False)
             self.banner.show_message(
-                "warning", f"Not available on this system. {self.unavailable_reason}"
+                "warning", f"Not available on this system. {self.unavailable_reason}."
             )
 
         self.progress = JobProgressPanel()

@@ -51,7 +51,7 @@ def describe_version_item(item: ChangeItem, outcome: VersionOutcome) -> str:
         .replace("Baseline:", "Old version:")
         .replace("Current:", "New version:")
     )
-    lines = [text]
+    lines: list[str] = []
     comparison = outcome.comparison
     if comparison is not None:
         old_pe = comparison.old.pe.get(item.rel_path)
@@ -73,6 +73,7 @@ def describe_version_item(item: ChangeItem, outcome: VersionOutcome) -> str:
             err = getattr(comparison, side).pe_errors.get(item.rel_path)
             if err:
                 lines.append(f"\nPE analysis ({side}) failed: {err[0]} {err[1]}")
+    lines.append("\nFiles:\n" + text)
     for side in ("old", "new"):
         sig = outcome.signatures.get(side, {}).get(item.rel_path)
         if sig:
@@ -80,7 +81,7 @@ def describe_version_item(item: ChangeItem, outcome: VersionOutcome) -> str:
             lines.append(f"\nSignature ({side}): {sig.get('status')} · signer {signer}")
             if sig.get("detail"):
                 lines.append(f"  {sig['detail']}")
-    return "\n".join(lines)
+    return "\n".join(lines).lstrip("\n")
 
 
 class SoftwareComparisonPage(Page):

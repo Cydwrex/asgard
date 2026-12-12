@@ -10,6 +10,7 @@ import pytest
 
 from asgard.core.enums import ChangeType, ReportFormat, RunStatus, RunType
 from asgard.core.progress import CancellationToken
+from asgard.services.metadata_service import MetadataService
 from asgard.services.report_service import ReportService
 from asgard.services.version_service import VersionCompareService
 from asgard.storage.audit import AuditLog
@@ -125,3 +126,14 @@ def test_version_report_lists_pe_differences(versions: tuple[Path, Path], db: Da
     assert [t.title for t in old_report.extra_tables] == ["PE files"]
     written = service.export(outcome.run.run_id, [ReportFormat.PDF], tmp_path)
     assert Path(written[0].path).stat().st_size > 0
+
+
+def test_metadata_analysis_reads_pe_version_info(versions: tuple[Path, Path],
+                                                 db: Database) -> None:  # fmt: skip
+    outcome = MetadataService(db).analyze(versions[1])
+    reports = {r.rel_path: r for r in outcome.reports}
+    assert reports["bin/app.exe"].version_info is not None
+    assert reports["bin/app.exe"].version_info["FileVersion"] == "1.1.0.0"
+    assert reports["readme.txt"].version_info is None
+    stored = PeInfoRepository(db).list_for_run(outcome.run.run_id)
+    assert set(stored) == {"bin/app.exe", "bin/lib.dll"}

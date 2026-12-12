@@ -53,6 +53,23 @@ report will contain.
 - A report file's hash cannot be inside the file itself; it is kept in the
   database (`reports` table and audit log) and checked with "Verify file".
 
+## PE analysis and signatures (phase 6)
+
+- PE parsing (`pefile`) is pure Python and identical on Windows and Linux.
+  Files over 512 MiB are reported, not parsed.
+- Signatures are verified with `signify` against the Microsoft root list it
+  ships (`mscerts`), not the operating system's certificate store. The
+  optional Windows `WinVerifyTrust` check is not implemented.
+- Only embedded signatures are checked: catalog-signed Windows system files
+  show as "not signed". Certificate revocation (CRL/OCSP) is not checked.
+- Linux: `signify` needs `oscrypto`, whose current PyPI release (1.3.0)
+  cannot read OpenSSL version numbers with two-digit parts (for example
+  3.0.13 on Ubuntu 24.04). There the Digital Signature page says it is
+  unavailable and why; nothing is faked. It works on Windows and on Ubuntu
+  26.04 (checked in CI).
+- Version comparison compares content only by default; timestamps and
+  owners of two installs differ by nature.
+
 ## Verification status (phase 2)
 
 - Linux: all tests run and pass.
