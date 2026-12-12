@@ -5,16 +5,19 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from asgard.core.canonical import canonical_json, sha256_hex
 from asgard.core.diff_engine import ChangeItem
 from asgard.core.enums import (
+    AccessMode,
     ChangeType,
     EntryType,
     HashAlgorithm,
+    IntegrityStatus,
     ReadStatus,
+    ReportFormat,
     RunStatus,
     RunType,
 )
@@ -42,6 +45,8 @@ class RunRow:
     sealed_at: str | None
     summary: dict[str, Any] | None
     parameters: dict[str, Any]
+    actor: str = ""
+    environment: dict[str, Any] = field(default_factory=dict)
 
     @property
     def sealed(self) -> bool:
@@ -186,6 +191,8 @@ class RunRepository:
             sealed_at=r["sealed_at"],
             summary=json.loads(r["summary_json"]) if r["summary_json"] else None,
             parameters=json.loads(r["parameters_json"]),
+            actor=r["actor"],
+            environment=json.loads(r["environment_json"]) if r["environment_json"] else {},
         )
 
 
@@ -418,3 +425,143 @@ class ChangeItemRepository:
             )
             for r in rows
         ]
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceRow:
+    """A row of ``evidence_items``."""
+
+    id: int
+    run_id: str
+    case_label: str | None
+    source_path: str
+    access_mode: AccessMode
+    pre_hashes: dict[HashAlgorithm, str]
+    post_hashes: dict[HashAlgorithm, str]
+    pre_at: str | None
+    post_at: str | None
+    integrity_status: IntegrityStatus
+
+
+class EvidenceRepository:
+    """Evidence items of an EVIDENCE run (written before the run is sealed)."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add(
+        self,
+        run_id: str,
+        *,
+        case_label: str | None,
+        source_path: str,
+        access_mode: AccessMode,
+        pre_hashes: Mapping[HashAlgorithm, str],
+        post_hashes: Mapping[HashAlgorithm, str],
+        pre_at: str | None,
+        post_at: str | None,
+        status: IntegrityStatus,
+        conn: sqlite3.Connection | None = None,
+    ) -> int:
+        """Insert one evidence item; ``conn`` joins an open transaction."""
+        values = {
+            "run_id": run_id, "case_label": case_label, "source_path": source_path,
+            "access_mode": access_mode.value,
+            "pre_sha256": pre_hashes.get(HashAlgorithm.SHA256),
+            "pre_sha512": pre_hashes.get(HashAlgorithm.SHA512),
+            "post_sha256": post_hashes.get(HashAlgorithm.SHA256),
+            "post_sha512": post_hashes.get(HashAlgorithm.SHA512),
+            "pre_at": pre_at, "post_at": post_at, "integrity_status": status.value,
+        }  # fmt: skip
+        if conn is not None:
+            return insert_hashed(conn, "evidence_items", values)
+        with self._db.transaction() as tx:
+            return insert_hashed(tx, "evidence_items", values)
+
+    def list_for_run(self, run_id: str) -> list[EvidenceRow]:
+        """Evidence items of a run in insertion order."""
+        rows = self._db.conn.execute(
+            "SELECT * FROM evidence_items WHERE run_id = ? ORDER BY id", (run_id,)
+        ).fetchall()
+        return [self._to_row(r) for r in rows]
+
+    @staticmethod
+    def _to_row(r: sqlite3.Row) -> EvidenceRow:
+        def pick(prefix: str) -> dict[HashAlgorithm, str]:
+            found = {a: r[f"{prefix}_{a.value}"] for a in HashAlgorithm}
+            return {a: h for a, h in found.items() if h}
+
+        return EvidenceRow(
+            id=int(r["id"]), run_id=r["run_id"], case_label=r["case_label"],
+            source_path=r["source_path"], access_mode=AccessMode(r["access_mode"]),
+            pre_hashes=pick("pre"), post_hashes=pick("post"), pre_at=r["pre_at"],
+            post_at=r["post_at"], integrity_status=IntegrityStatus(r["integrity_status"]),
+        )  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class ReportRow:
+    """A row of ``reports``: one exported report file."""
+
+    id: int
+    run_id: str
+    format: ReportFormat
+    file_path: str
+    file_sha256: str
+    generated_at: str
+    audit_seq: int
+
+
+class ReportRepository:
+    """Append-only history of exported reports; every export is also audited."""
+
+    def __init__(self, db: Database, audit: AuditLog) -> None:
+        self._db = db
+        self._audit = audit
+
+    def add(
+        self,
+        run_id: str,
+        fmt: ReportFormat,
+        file_path: str,
+        file_sha256: str,
+        generated_at: str,
+        audit_seq: int,
+    ) -> int:
+        """Record an exported file and log ``REPORT_EXPORTED`` in the same transaction."""
+        with self._db.transaction() as tx:
+            cur = tx.execute(
+                "INSERT INTO reports (run_id, format, file_path, file_sha256, generated_at,"
+                " audit_seq) VALUES (?,?,?,?,?,?)",
+                (run_id, fmt.value, file_path, file_sha256, generated_at, audit_seq),
+            )
+            report_id = int(cur.lastrowid or 0)
+            self._audit.append(
+                AuditEvent.REPORT_EXPORTED,
+                {"report_id": report_id, "format": fmt.value, "file_path": file_path,
+                 "file_sha256": file_sha256, "chain_seq_in_report": audit_seq},
+                run_id=run_id, conn=tx,
+            )  # fmt: skip
+        return report_id
+
+    def list(self, run_id: str | None = None) -> list[ReportRow]:
+        """Exported reports, newest first (optionally of one run)."""
+        sql = "SELECT * FROM reports"
+        args: tuple[Any, ...] = ()
+        if run_id is not None:
+            sql += " WHERE run_id = ?"
+            args = (run_id,)
+        rows = self._db.conn.execute(sql + " ORDER BY id DESC", args).fetchall()
+        return [self._to_row(r) for r in rows]
+
+    def get(self, report_id: int) -> ReportRow | None:
+        """One report row."""
+        r = self._db.conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        return None if r is None else self._to_row(r)
+
+    @staticmethod
+    def _to_row(r: sqlite3.Row) -> ReportRow:
+        return ReportRow(
+            int(r["id"]), r["run_id"], ReportFormat(r["format"]), r["file_path"],
+            r["file_sha256"], r["generated_at"], int(r["audit_seq"]),
+        )  # fmt: skip

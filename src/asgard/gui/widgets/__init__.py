@@ -120,7 +120,8 @@ class MessageBanner(QFrame):
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         close = QPushButton("✕")
-        close.setFixedWidth(32)
+        close.setObjectName("BannerClose")
+        close.setFixedWidth(28)
         close.setToolTip("Dismiss")
         close.clicked.connect(self.hide)
         layout.addWidget(self.label, 1)
@@ -175,14 +176,20 @@ class PathPicker(QWidget):
     changed = Signal(str)
 
     def __init__(
-        self, placeholder: str = "Choose a folder or file", parent: QWidget | None = None
+        self,
+        placeholder: str = "Choose a folder or file",
+        parent: QWidget | None = None,
+        *,
+        allow_file: bool = True,
+        read_only_hint: bool = True,
     ) -> None:
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.edit = QLineEdit()
         self.edit.setPlaceholderText(placeholder)
-        self.edit.setToolTip("Asgard only reads this location; nothing is modified.")
+        if read_only_hint:
+            self.edit.setToolTip("Asgard only reads this location; nothing is modified.")
         self.edit.textChanged.connect(self.changed.emit)
         folder = QPushButton("Folder…")
         folder.clicked.connect(self._pick_folder)
@@ -191,6 +198,7 @@ class PathPicker(QWidget):
         layout.addWidget(self.edit, 1)
         layout.addWidget(folder)
         layout.addWidget(file)
+        file.setVisible(allow_file)
 
     @property
     def path(self) -> str:

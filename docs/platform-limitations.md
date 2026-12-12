@@ -33,6 +33,26 @@ rebuild the hash chain; such a rewrite is detected only by comparing with a
 chain head (`seq` + `entry_hash`) saved outside the database, which every
 report will contain.
 
+## Evidence handling (phase 5)
+
+- Evidence is hashed in place by default. Hashing reads the file, so the
+  operating system may update its access time (see above); the before and
+  after metadata snapshots are kept in the audit log so such a change is
+  visible.
+- Re-verification checks the original sources only, not working copies.
+- A verified working copy is made read-only (`chmod 444` on Linux, read-only
+  attribute on Windows); it does not copy ownership, ACLs or timestamps.
+
+## Reports (phase 5)
+
+- PDF reports use a Unicode TrueType font installed on the system (DejaVu or
+  Liberation on Linux, Segoe UI / Arial and Consolas on Windows). If none is
+  found, built-in fonts are used, characters outside Latin-1 are printed as
+  `?` and the report says so; the JSON export always holds the exact values.
+- PDF tables stop after 5,000 rows with a note; JSON and CSV contain every row.
+- A report file's hash cannot be inside the file itself; it is kept in the
+  database (`reports` table and audit log) and checked with "Verify file".
+
 ## Verification status (phase 2)
 
 - Linux: all tests run and pass.

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from asgard.storage.audit import AuditEvent, AuditLog, ChainHead, ChainVerification
 from asgard.storage.database import Database
 from asgard.storage.repositories import compute_result_digest
-from asgard.storage.rowhash import HASHED_COLUMNS, compute_row_hash
+from asgard.storage.rowhash import HASHED_COLUMNS, RUN_TABLES, compute_row_hash
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +76,19 @@ def verify_database(
                         "stored digest differs from the RUN_SEALED audit entry")
             )  # fmt: skip
 
+    exported = {
+        e.payload.get("report_id"): e.payload.get("file_sha256")
+        for e in audit.entries()
+        if e.event_type == AuditEvent.REPORT_EXPORTED
+    }
+    for rep in db.conn.execute("SELECT id, file_sha256 FROM reports ORDER BY id"):
+        rows_checked += 1
+        if exported.get(rep["id"]) != rep["file_sha256"]:
+            findings.append(
+                Finding("report_event", f"reports#{rep['id']}",
+                        "file hash differs from the REPORT_EXPORTED audit entry")
+            )  # fmt: skip
+
     report = IntegrityReport(chain, len(sealed), rows_checked, db.integrity_check(), findings)
     if record:
         audit.append(
@@ -91,7 +104,7 @@ def verify_run(db: Database, run_id: str) -> list[Finding]:
 
     The run must be sealed, its result digest must still match its rows, the
     digest must equal the one in its ``RUN_SEALED`` audit entry, and every
-    row hash of its file records must be intact.
+    row hash of its result rows must be intact.
     """
     run = db.conn.execute(
         "SELECT sealed_at, result_digest FROM analysis_runs WHERE id = ?", (run_id,)
@@ -101,11 +114,12 @@ def verify_run(db: Database, run_id: str) -> list[Finding]:
     if run["sealed_at"] is None:
         return [Finding("unsealed", f"run {run_id}", "run is not sealed")]
     findings: list[Finding] = []
-    for row in db.conn.execute("SELECT * FROM file_records WHERE run_id = ?", (run_id,)):
-        if compute_row_hash("file_records", row) != row["row_hash"]:
-            findings.append(
-                Finding("row_hash", f"file_records#{row['id']}", "content does not match row_hash")
-            )
+    for table in RUN_TABLES:
+        for row in db.conn.execute(f"SELECT * FROM {table} WHERE run_id = ?", (run_id,)):
+            if compute_row_hash(table, row) != row["row_hash"]:
+                findings.append(
+                    Finding("row_hash", f"{table}#{row['id']}", "content does not match row_hash")
+                )
     digest, _ = compute_result_digest(db.conn, run_id)
     if digest != run["result_digest"]:
         findings.append(Finding("result_digest", f"run {run_id}", "rows changed after sealing"))

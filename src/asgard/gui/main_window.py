@@ -20,9 +20,11 @@ from asgard import APP_NAME, __version__
 from asgard.gui.context import AppContext
 from asgard.gui.pages.base import Page, PlaceholderPage
 from asgard.gui.pages.dashboard import DashboardPage
+from asgard.gui.pages.evidence import EvidencePage
 from asgard.gui.pages.file_integrity import FileIntegrityPage
 from asgard.gui.pages.history import HistoryPage
 from asgard.gui.pages.metadata import MetadataPage
+from asgard.gui.pages.reports import ReportsPage
 from asgard.gui.pages.settings import SettingsPage
 
 PAGE_NAMES = (
@@ -47,11 +49,6 @@ def _placeholders(context: AppContext) -> dict[str, Page]:
              "PE structure, version resources and imports of EXE/DLL files",
              "Side-by-side visual comparison"],
         ),
-        "Evidence Analysis": PlaceholderPage(
-            context, "Evidence Analysis", "Before/after hashing of evidence files.", 5,
-            ["Hash evidence before and after analysis", "Integrity verdict per item",
-             "Timeline of every action from the audit log"],
-        ),
         "Digital Signature": PlaceholderPage(
             context, "Digital Signature", "Authenticode signatures of EXE and DLL files.", 6,
             ["Signer, issuer and validity period", "Unsigned files listed (not a verdict)",
@@ -61,11 +58,6 @@ def _placeholders(context: AppContext) -> dict[str, Page]:
             context, "YARA Scanner", "Optional rule-based scanning.", 7,
             ["Load rule sets", "Matches with rule name and description",
              "Works only when yara-python is installed; other features never depend on it"],
-        ),
-        "Reports": PlaceholderPage(
-            context, "Reports", "Export analyses as PDF, JSON and CSV.", 5,
-            ["Report with analysis ID, environment, changes, hashes, audit trail",
-             "Chain head printed in every report for later verification"],
         ),
     }  # fmt: skip
 
@@ -114,6 +106,8 @@ class MainWindow(QMainWindow):
             "File Integrity": FileIntegrityPage(context),
             "Metadata Analysis": MetadataPage(context),
             "Analysis History": HistoryPage(context),
+            "Evidence Analysis": EvidencePage(context),
+            "Reports": ReportsPage(context),
             "Settings": SettingsPage(context),
             **_placeholders(context),
         }

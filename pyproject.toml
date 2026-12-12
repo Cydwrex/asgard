@@ -21,6 +21,7 @@ dependencies = [
     "platformdirs>=4.14",
     "puremagic>=2.3",
     "PySide6>=6.8",
+    "reportlab>=4.2",
 ]
 
 [project.scripts]
@@ -32,6 +33,8 @@ dev = [
     "pytest>=9.0",
     "pytest-cov>=6.0",
     "pytest-qt>=4.4",
+    "types-reportlab",
+    "pypdf>=5.0",
     "ruff>=0.8",
     "mypy>=1.13",
     "import-linter>=2.1",
@@ -83,14 +86,14 @@ type = "layers"
 layers = [
     "asgard.services",
     "asgard.modules",
-    "asgard.storage | asgard.platform",
+    "asgard.storage | asgard.platform | asgard.reporting",
     "asgard.core",
 ]
 
 [[tool.importlinter.contracts]]
 name = "Analysis modules are independent of each other"
 type = "independence"
-modules = ["asgard.modules.integrity", "asgard.modules.metadata"]
+modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence"]
 
 [[tool.importlinter.contracts]]
 name = "Analysis modules never touch the database"
@@ -101,6 +104,6 @@ forbidden_modules = ["asgard.storage", "asgard.services"]
 [[tool.importlinter.contracts]]
 name = "Core and platform never import Qt"
 type = "forbidden"
-source_modules = ["asgard.core", "asgard.platform", "asgard.storage", "asgard.modules", "asgard.services"]
+source_modules = ["asgard.core", "asgard.platform", "asgard.storage", "asgard.reporting", "asgard.modules", "asgard.services"]
 forbidden_modules = ["PySide6"]
 allow_indirect_imports = true
