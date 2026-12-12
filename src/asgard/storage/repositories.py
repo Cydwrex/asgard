@@ -159,8 +159,21 @@ class RunRepository:
     def get(self, run_id: str) -> RunRow | None:
         """Load one run."""
         r = self._db.conn.execute("SELECT * FROM analysis_runs WHERE id = ?", (run_id,)).fetchone()
-        if r is None:
-            return None
+        return None if r is None else self._to_row(r)
+
+    def list_recent(self, limit: int = 200, run_type: RunType | None = None) -> list[RunRow]:
+        """Most recent runs first."""
+        sql = "SELECT * FROM analysis_runs"
+        params: list[Any] = []
+        if run_type is not None:
+            sql += " WHERE run_type = ?"
+            params.append(run_type.value)
+        sql += " ORDER BY started_at DESC LIMIT ?"
+        params.append(limit)
+        return [self._to_row(r) for r in self._db.conn.execute(sql, params)]
+
+    @staticmethod
+    def _to_row(r: sqlite3.Row) -> RunRow:
         return RunRow(
             id=r["id"],
             run_type=RunType(r["run_type"]),

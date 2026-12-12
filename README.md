@@ -10,14 +10,16 @@ forensic evidence only through a proper acquisition process and expert review.
 | --- | --- | --- |
 | 1 | Architecture, schema, design system, roadmap | Done |
 | 2 | Foundation: core, platform adapters, SQLite + audit chain | Done |
-| 3 | File Integrity + Metadata modules | **In review** |
-| 4 | GUI shell (PySide6) | Not started |
+| 3 | File Integrity + Metadata modules | Done |
+| 4 | GUI shell (PySide6) | **In review** |
 | 5 | Evidence + reporting (PDF / JSON / CSV) | Not started |
 | 6 | Version comparison, PE, digital signatures | Not started |
 | 7 | YARA (optional) | Not started |
 | 8 | Hardening and packaging | Not started |
 
-There is no GUI yet; everything below is usable from Python and fully tested.
+Start the GUI with `asgard` (or `python -m asgard`). Pages for phases 5-7
+(Software Comparison, Evidence, Digital Signature, YARA, Reports) are shown in
+the navigation as "soon" and open a page that says they are not built yet.
 
 ## What phase 2 contains
 
@@ -56,18 +58,33 @@ with Database("asgard.db") as db:
     print(result.counts)
 ```
 
+## What phase 4 adds
+
+- `asgard.gui` - PySide6 desktop shell with a dark theme (Fusion style + QSS,
+  status colours checked for at least 4.5:1 contrast).
+- Working pages: Dashboard, File Integrity (baseline + compare, colour-coded
+  result filters, search, detail view), Metadata, History & Audit (run list,
+  audit trail, whole-database integrity check) and Settings.
+- Analyses run in a worker thread with progress, cancel and a single-job lock;
+  every worker opens its own SQLite connection.
+- `asgard.config.settings` - JSON settings file next to the database
+  (platformdirs user data folder); invalid values fall back to defaults.
+- System fonts are used (Inter / JetBrains Mono are not bundled).
+
 ## Development
 
 ```bash
 python -m venv .venv
 .venv/bin/pip install -e ".[dev]"          # Windows: .venv\Scripts\pip install -e ".[dev,windows]"
-pytest                                      # unit + integration tests
+pytest                                      # unit + integration + GUI tests
 ruff check . && ruff format --check .       # PEP 8 / lint
 mypy                                        # strict type checking
 lint-imports                                # layer contracts
 ```
 
-Requires Python 3.12 or newer.
+Requires Python 3.12 or newer. On a headless Linux machine run the GUI tests
+with `QT_QPA_PLATFORM=offscreen`; Qt needs `libegl1 libxkbcommon0
+libfontconfig1 libgl1 libdbus-1-3`.
 
 ## Safety guarantees of the walker
 
