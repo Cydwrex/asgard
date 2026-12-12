@@ -22,6 +22,10 @@ dependencies = [
     "puremagic>=2.3",
     "PySide6>=6.8",
     "reportlab>=4.2",
+    "pefile>=2024.8.26",
+    "cryptography>=43",
+    "asn1crypto>=1.5",
+    "mscerts>=2024.1",
 ]
 
 [project.scripts]
@@ -35,6 +39,7 @@ dev = [
     "pytest-qt>=4.4",
     "types-reportlab",
     "pypdf>=5.0",
+    "signify>=0.9.3",  # tests only: cross-check of our signature verifier
     "ruff>=0.8",
     "mypy>=1.13",
     "import-linter>=2.1",
@@ -93,7 +98,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "Analysis modules are independent of each other"
 type = "independence"
-modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence"]
+modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence", "asgard.modules.version_compare", "asgard.modules.signature"]
 
 [[tool.importlinter.contracts]]
 name = "Analysis modules never touch the database"
@@ -107,3 +112,8 @@ type = "forbidden"
 source_modules = ["asgard.core", "asgard.platform", "asgard.storage", "asgard.reporting", "asgard.modules", "asgard.services"]
 forbidden_modules = ["PySide6"]
 allow_indirect_imports = true
+
+[[tool.mypy.overrides]]
+# pefile ships without type information.
+module = ["pefile", "asn1crypto", "asn1crypto.*", "mscerts"]
+ignore_missing_imports = true

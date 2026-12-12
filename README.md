@@ -12,14 +12,13 @@ forensic evidence only through a proper acquisition process and expert review.
 | 2 | Foundation: core, platform adapters, SQLite + audit chain | Done |
 | 3 | File Integrity + Metadata modules | Done |
 | 4 | GUI shell (PySide6) | Done |
-| 5 | Evidence + reporting (PDF / JSON / CSV) | **In review** |
-| 6 | Version comparison, PE, digital signatures | Not started |
+| 5 | Evidence + reporting (PDF / JSON / CSV) | Done |
+| 6 | Version comparison, PE, digital signatures | **In review** |
 | 7 | YARA (optional) | Not started |
 | 8 | Hardening and packaging | Not started |
 
-Start the GUI with `asgard` (or `python -m asgard`). Pages for phases 6-7
-(Software Comparison, Digital Signature, YARA) are shown in the navigation as
-"soon" and open a page that says they are not built yet.
+Start the GUI with `asgard` (or `python -m asgard`). The YARA page (phase 7)
+is shown in the navigation as "soon" and says it is not built yet.
 
 ## What phase 2 contains
 
@@ -89,6 +88,29 @@ with Database("asgard.db") as db:
   SHA-256 of every written file is stored in `reports` and in a
   `REPORT_EXPORTED` audit entry; `verify_file` detects later edits.
 - GUI: Evidence Analysis and Reports pages are functional.
+
+## What phase 6 adds
+
+- PE analysis (`pefile`, same on Windows and Linux): machine, subsystem,
+  EXE/DLL, linker time, sections with hash and entropy, imports, exports and
+  VERSIONINFO. Metadata Analysis now shows version information of EXE/DLL files.
+- `asgard.modules.version_compare` (B) - compares two version folders with
+  the same rules as module A (content only by default, because two installs
+  never share timestamps) and lists structural PE differences of modified
+  EXE/DLL files. Stored as two sealed runs (old snapshot + comparison).
+- `asgard.modules.signature` (D) - Asgard's own Authenticode verifier for
+  embedded signatures (`cryptography` + `asn1crypto`, so it behaves the same on
+  Windows and every Linux): PE image hash, PKCS #7 signer, certificate chain to
+  Microsoft's roots (`mscerts`), code-signing EKU, RFC 3161 and legacy time
+  stamps. Statuses: valid, not signed, modified after signing, untrusted,
+  invalid, unsupported. It fails closed: nothing it cannot check is shown as
+  valid. Signer, issuer, validity and verified time stamp are recorded.
+  Optional in version comparisons (signature status changes are listed).
+  CI compares its verdicts with the `signify` library on test and real files.
+- Reports include PE tables, PE differences and signature results.
+- Test fixtures in `tests/fixtures/pe` are built by `make_fixtures.sh`
+  (mingw-w64, osslsigncode, self-signed test root, intermediate and time-stamp
+  certificates; the test TSA key is committed on purpose).
 
 ## Development
 

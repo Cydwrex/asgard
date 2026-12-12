@@ -53,6 +53,34 @@ report will contain.
 - A report file's hash cannot be inside the file itself; it is kept in the
   database (`reports` table and audit log) and checked with "Verify file".
 
+## PE analysis and signatures (phase 6)
+
+- PE parsing (`pefile`) is pure Python and identical on Windows and Linux.
+  Files over 512 MiB are reported, not parsed.
+- Signatures are verified by Asgard's own Authenticode code
+  (`asgard.modules.signature.authenticode`). It uses `cryptography`, which
+  bundles its own OpenSSL, so results do not depend on the Linux distribution
+  or its OpenSSL version. Trust anchors are Microsoft's root list (`mscerts`),
+  not the operating system's store. The optional Windows `WinVerifyTrust`
+  check is not implemented.
+- Checked: PE image hash, PKCS #7 structure (one signer), messageDigest and
+  RSA (PKCS #1 v1.5) or ECDSA signature, SHA-1/256/384/512, chain to a trusted
+  root with CA flags, code-signing EKU on the signer, validity at the verified
+  time stamp (RFC 3161 or legacy countersignature) or at the current time.
+- Not checked, reported instead of guessed: certificate revocation (CRL/OCSP);
+  catalog signatures (catalog-signed Windows system files show as "not
+  signed"); nested signatures beyond the first (counted in the detail);
+  page hashes; per-root purpose limits in Microsoft's `authroot.stl`.
+  RSA-PSS, MD5 and other algorithms show as "unsupported", never as valid.
+- A time stamp that does not verify is ignored (noted in the detail); the
+  certificates must then be valid now.
+- `signify` is a test-only dependency: CI compares our verdicts with it on
+  Ubuntu 26.04 and Windows (fixtures plus real signed Windows/Python files).
+  Locally on Ubuntu 24.04 that comparison is skipped because `signify`'s
+  `oscrypto` cannot read OpenSSL 3.0.13; Asgard itself is unaffected.
+- Version comparison compares content only by default; timestamps and
+  owners of two installs differ by nature.
+
 ## Verification status (phase 2)
 
 - Linux: all tests run and pass.

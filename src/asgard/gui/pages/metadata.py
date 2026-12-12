@@ -64,6 +64,9 @@ def describe_report(r: MetadataReport) -> str:
     ]
     if r.symlink_target:
         lines.append(f"Symlink target: {r.symlink_target}")
+    if r.version_info:
+        lines += ["", "Version information (PE):"]
+        lines += [f"  {k}: {v}" for k, v in sorted(r.version_info.items())]
     if r.hashes:
         lines += ["", "Hashes:"] + [f"  {a.value}: {h}" for a, h in r.hashes.items()]
     if r.unsupported:

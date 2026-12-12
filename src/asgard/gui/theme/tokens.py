@@ -55,6 +55,14 @@ STATUS_STYLES: dict[str, StatusStyle] = {
     "verified": StatusStyle("Verified", "#3FB950", "✓"),
     "mismatch": StatusStyle("Mismatch", "#F85149", "✕"),
     "incomplete": StatusStyle("Incomplete", "#E3B341", "!"),
+    # signatures
+    "valid": StatusStyle("Valid", "#3FB950", "✓"),
+    "not_signed": StatusStyle("Not signed", "#8B949E", "○"),
+    "invalid_digest": StatusStyle("Modified after signing", "#F85149", "✕"),
+    "untrusted": StatusStyle("Untrusted", "#E3B341", "!"),
+    "invalid": StatusStyle("Invalid", "#F85149", "✕"),
+    "unsupported": StatusStyle("Unsupported", "#E3B341", "?"),
+    "not_pe": StatusStyle("Not a PE file", "#8B949E", "•"),
     # read status
     "ok": StatusStyle("OK", "#3FB950", "✓"),
     "skipped_symlink": StatusStyle("Skipped (link)", "#8B949E", "↷"),
