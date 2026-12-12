@@ -22,6 +22,8 @@ dependencies = [
     "puremagic>=2.3",
     "PySide6>=6.8",
     "reportlab>=4.2",
+    "pefile>=2024.8.26",
+    "signify>=0.9.3",
 ]
 
 [project.scripts]
@@ -93,7 +95,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "Analysis modules are independent of each other"
 type = "independence"
-modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence"]
+modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence", "asgard.modules.version_compare", "asgard.modules.signature"]
 
 [[tool.importlinter.contracts]]
 name = "Analysis modules never touch the database"
@@ -107,3 +109,8 @@ type = "forbidden"
 source_modules = ["asgard.core", "asgard.platform", "asgard.storage", "asgard.reporting", "asgard.modules", "asgard.services"]
 forbidden_modules = ["PySide6"]
 allow_indirect_imports = true
+
+[[tool.mypy.overrides]]
+# pefile ships without type information.
+module = ["pefile"]
+ignore_missing_imports = true

@@ -565,3 +565,163 @@ class ReportRepository:
             int(r["id"]), r["run_id"], ReportFormat(r["format"]), r["file_path"],
             r["file_sha256"], r["generated_at"], int(r["audit_seq"]),
         )  # fmt: skip
+
+
+class PeInfoRepository:
+    """PE structure rows (``pe_info``) linked to file records of the same run."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add_many(self, run_id: str, infos: Mapping[str, Mapping[str, Any]]) -> int:
+        """Store ``{rel_path: PEInfo.as_dict()}`` for records of ``run_id`` (before sealing)."""
+        with self._db.transaction() as tx:
+            ids = _ids_for_run(tx, run_id)
+            count = 0
+            for rel_path, info in sorted(infos.items()):
+                if rel_path not in ids:
+                    raise IntegrityViolationError(f"no file record for {rel_path} in {run_id}")
+                insert_hashed(tx, "pe_info", {
+                    "file_record_id": ids[rel_path], "machine": info["machine"],
+                    "compile_ts": info["compile_ts"], "subsystem": info["subsystem"],
+                    "is_dll": int(bool(info["is_dll"])),
+                    "sections_json": canonical_json(info["sections"]),
+                    "imports_json": canonical_json(info["imports"]),
+                    "exports_count": len(info["exports"]),
+                    "version_info_json": canonical_json(info["version_info"]),
+                })  # fmt: skip
+                count += 1
+        return count
+
+    def list_for_run(self, run_id: str) -> dict[str, dict[str, Any]]:
+        """``{rel_path: stored PE fields}`` of a run."""
+        rows = self._db.conn.execute(
+            "SELECT p.*, f.rel_path FROM pe_info p JOIN file_records f ON f.id = p.file_record_id"
+            " WHERE f.run_id = ? ORDER BY f.rel_path",
+            (run_id,),
+        ).fetchall()
+        return {
+            r["rel_path"]: {
+                "machine": r["machine"],
+                "compile_ts": r["compile_ts"],
+                "subsystem": r["subsystem"],
+                "is_dll": bool(r["is_dll"]),
+                "sections": json.loads(r["sections_json"] or "[]"),
+                "imports": json.loads(r["imports_json"] or "{}"),
+                "exports_count": r["exports_count"],
+                "version_info": json.loads(r["version_info_json"] or "{}"),
+            }
+            for r in rows
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SignatureRow:
+    """A row of ``signature_results`` with the file path."""
+
+    rel_path: str
+    status: str
+    signer_subject: str | None
+    issuer: str | None
+    serial: str | None
+    not_before: str | None
+    not_after: str | None
+    countersigned_at: str | None
+    method: str
+    detail: str | None
+
+
+class SignatureRepository:
+    """Authenticode results (``signature_results``) linked to file records."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add_many(self, run_id: str, results: Mapping[str, Mapping[str, Any]]) -> int:
+        """Store ``{rel_path: SignatureResult.as_row()}`` for records of ``run_id``."""
+        with self._db.transaction() as tx:
+            ids = _ids_for_run(tx, run_id)
+            for rel_path, r in sorted(results.items()):
+                if rel_path not in ids:
+                    raise IntegrityViolationError(f"no file record for {rel_path} in {run_id}")
+                insert_hashed(tx, "signature_results", {
+                    "file_record_id": ids[rel_path], "status": r["status"],
+                    "signer_subject": r.get("signer_subject"), "issuer": r.get("issuer"),
+                    "serial": r.get("serial"), "not_before": r.get("not_before"),
+                    "not_after": r.get("not_after"),
+                    "countersigned_at": r.get("countersigned_at"), "method": r["method"],
+                    "detail": r.get("detail"),
+                })  # fmt: skip
+        return len(results)
+
+    def list_for_run(self, run_id: str) -> list[SignatureRow]:
+        """Signature rows of a run ordered by path."""
+        rows = self._db.conn.execute(
+            "SELECT s.*, f.rel_path FROM signature_results s"
+            " JOIN file_records f ON f.id = s.file_record_id WHERE f.run_id = ?"
+            " ORDER BY f.rel_path",
+            (run_id,),
+        ).fetchall()
+        return [
+            SignatureRow(
+                r["rel_path"],
+                r["status"],
+                r["signer_subject"],
+                r["issuer"],
+                r["serial"],
+                r["not_before"],
+                r["not_after"],
+                r["countersigned_at"],
+                r["method"],
+                r["detail"],
+            )
+            for r in rows
+        ]
+
+
+@dataclass(frozen=True, slots=True)
+class VersionComparisonRow:
+    """A row of ``version_comparisons``."""
+
+    run_id: str
+    old_root: str
+    new_root: str
+    old_label: str | None
+    new_label: str | None
+    summary: dict[str, Any]
+
+
+class VersionComparisonRepository:
+    """One ``version_comparisons`` row per VERSION_COMPARE comparison run."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add(
+        self,
+        run_id: str,
+        old_root: str,
+        new_root: str,
+        old_label: str | None,
+        new_label: str | None,
+        summary: Mapping[str, Any],
+    ) -> int:
+        """Insert the comparison header (before the run is sealed)."""
+        with self._db.transaction() as tx:
+            return insert_hashed(tx, "version_comparisons", {
+                "run_id": run_id, "old_root": old_root, "new_root": new_root,
+                "old_label": old_label, "new_label": new_label,
+                "summary_json": canonical_json(dict(summary)),
+            })  # fmt: skip
+
+    def get(self, run_id: str) -> VersionComparisonRow | None:
+        """Comparison header of a run."""
+        r = self._db.conn.execute(
+            "SELECT * FROM version_comparisons WHERE run_id = ?", (run_id,)
+        ).fetchone()
+        if r is None:
+            return None
+        return VersionComparisonRow(
+            r["run_id"], r["old_root"], r["new_root"], r["old_label"], r["new_label"],
+            json.loads(r["summary_json"]),
+        )  # fmt: skip

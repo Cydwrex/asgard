@@ -28,10 +28,14 @@ from asgard.storage.repositories import (
     ChangeItemRepository,
     EvidenceRepository,
     FileRecordRepository,
+    PeInfoRepository,
     ReportRepository,
     ReportRow,
     RunRepository,
     RunRow,
+    SignatureRepository,
+    SignatureRow,
+    VersionComparisonRepository,
 )
 from asgard.storage.verify import verify_run
 
@@ -110,6 +114,23 @@ def describe_event(entry: AuditEntry) -> str:
         case AuditEvent.REPORT_EXPORTED:
             return f"{p.get('format')} report {p.get('file_path')} sha256 {p.get('file_sha256')}"
     return ", ".join(f"{k}={v}" for k, v in sorted(p.items()))
+
+
+def signature_table(rows: list[SignatureRow]) -> Table:
+    """Table of Authenticode results."""
+    return Table(
+        "Digital signatures",
+        [("path", "Path"), ("status", "Status"), ("signer", "Signer"), ("issuer", "Issuer"),
+         ("not_before", "Valid from"), ("not_after", "Valid to"),
+         ("countersigned_at", "Timestamp"), ("method", "Method"), ("detail", "Detail")],
+        [{"path": r.rel_path, "status": r.status, "signer": r.signer_subject,
+          "issuer": r.issuer, "not_before": r.not_before, "not_after": r.not_after,
+          "countersigned_at": r.countersigned_at, "method": r.method, "detail": r.detail}
+         for r in rows],
+        note="'not_signed' is an observation, not a verdict about the file. Certificate "
+        "revocation (CRL/OCSP) is not checked.",
+        mono=frozenset({"path"}), wide=frozenset({"path", "signer", "issuer", "detail"}),
+    )  # fmt: skip
 
 
 def _file_row(rec: FileRecord) -> dict[str, Any]:
@@ -207,17 +228,24 @@ class ReportService:
             return self._evidence_table(run), []
         if run.run_type is RunType.INTEGRITY_COMPARE:
             return self._changes_table(run), []
+        if run.run_type is RunType.VERSION_COMPARE and run.parameters.get("role") == "comparison":
+            return self._changes_table(run), self._version_tables(run)
         records = FileRecordRepository(self._db, self._audit).list_for_run(run.id)
         columns = [("path", "Path"), ("type", "Type"), ("status", "Status"), ("size", "Size"),
                    ("mime", "MIME"), ("modified", "Modified (UTC)"), ("owner", "Owner"),
                    ("permissions", "Permissions"), ("sha256", "SHA-256"),
                    ("sha512", "SHA-512"), ("error", "Error")]  # fmt: skip
+        extra = self._pe_tables(run.id)
         return Table("Files", columns, [_file_row(r) for r in records],
                      mono=frozenset({"path", "sha256", "sha512"}),
-                     wide=frozenset({"path", "sha256", "sha512"})), []  # fmt: skip
+                     wide=frozenset({"path", "sha256", "sha512"})), extra  # fmt: skip
 
     def _changes_table(self, run: RunRow) -> Table:
-        baseline_id = str(run.parameters.get("baseline_run_id", ""))
+        baseline_id = str(
+            run.parameters.get("baseline_run_id")
+            or run.parameters.get("old_snapshot_run_id")
+            or ""
+        )
         files = FileRecordRepository(self._db, self._audit)
         old = {r.rel_path: r for r in files.list_for_run(baseline_id)} if baseline_id else {}
         new = {r.rel_path: r for r in files.list_for_run(run.id)}
@@ -249,6 +277,59 @@ class ReportService:
             mono=frozenset({"path", "old_sha256", "new_sha256"}),
             wide=frozenset({"path", "old_sha256", "new_sha256", "detail"}),
         )  # fmt: skip
+
+    def _pe_tables(self, run_id: str) -> list[Table]:
+        """PE details and signature results of a run, when it has any."""
+        tables: list[Table] = []
+        pe = PeInfoRepository(self._db).list_for_run(run_id)
+        if pe:
+            rows = [
+                {"path": path, "machine": i["machine"], "subsystem": i["subsystem"],
+                 "is_dll": i["is_dll"], "compile_ts": i["compile_ts"] or None,
+                 "file_version": i["version_info"].get("FileVersion"),
+                 "company": i["version_info"].get("CompanyName"),
+                 "sections": len(i["sections"]), "imports": len(i["imports"]),
+                 "exports": i["exports_count"]}
+                for path, i in pe.items()
+            ]  # fmt: skip
+            tables.append(Table(
+                "PE files",
+                [("path", "Path"), ("machine", "Machine"), ("subsystem", "Subsystem"),
+                 ("is_dll", "DLL"), ("compile_ts", "Linker time (epoch)"),
+                 ("file_version", "File version"), ("company", "Company"),
+                 ("sections", "Sections"), ("imports", "Imported DLLs"), ("exports", "Exports")],
+                rows, mono=frozenset({"path"}), wide=frozenset({"path"}),
+            ))  # fmt: skip
+        sigs = SignatureRepository(self._db).list_for_run(run_id)
+        if sigs:
+            tables.append(signature_table(sigs))
+        return tables
+
+    def _version_tables(self, run: RunRow) -> list[Table]:
+        header = VersionComparisonRepository(self._db).get(run.id)
+        if header is None:
+            return []
+        diffs = header.summary.get("pe_diffs", {})
+        rows = [
+            {"path": path, "field": c["field"], "old": c["old"], "new": c["new"]}
+            for path, changes in sorted(diffs.items())
+            for c in changes
+        ]
+        tables = [Table(
+            f"PE differences ({header.old_label or 'old'} -> {header.new_label or 'new'})",
+            [("path", "Path"), ("field", "Field"), ("old", "Old"), ("new", "New")], rows,
+            note="Only modified PE files are compared structurally.",
+            mono=frozenset({"path"}), wide=frozenset({"path", "old", "new"}),
+        )]  # fmt: skip
+        sig_changes = header.summary.get("signature_changes", {})
+        if sig_changes:
+            tables.append(Table(
+                "Signature status changes",
+                [("path", "Path"), ("old", "Old"), ("new", "New")],
+                [{"path": p, **v} for p, v in sorted(sig_changes.items())],
+                mono=frozenset({"path"}), wide=frozenset({"path"}),
+            ))  # fmt: skip
+        return tables + self._pe_tables(run.id)
 
     def _evidence_table(self, run: RunRow) -> Table:
         copies = {

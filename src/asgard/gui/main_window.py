@@ -26,6 +26,8 @@ from asgard.gui.pages.history import HistoryPage
 from asgard.gui.pages.metadata import MetadataPage
 from asgard.gui.pages.reports import ReportsPage
 from asgard.gui.pages.settings import SettingsPage
+from asgard.gui.pages.signature import SignaturePage
+from asgard.gui.pages.software_comparison import SoftwareComparisonPage
 
 PAGE_NAMES = (
     "Dashboard",
@@ -43,17 +45,6 @@ PAGE_NAMES = (
 
 def _placeholders(context: AppContext) -> dict[str, Page]:
     return {
-        "Software Comparison": PlaceholderPage(
-            context, "Software Comparison", "Compare two versions of an application.", 6,
-            ["Added, deleted and modified files between two versions",
-             "PE structure, version resources and imports of EXE/DLL files",
-             "Side-by-side visual comparison"],
-        ),
-        "Digital Signature": PlaceholderPage(
-            context, "Digital Signature", "Authenticode signatures of EXE and DLL files.", 6,
-            ["Signer, issuer and validity period", "Unsigned files listed (not a verdict)",
-             "Verification report"],
-        ),
         "YARA Scanner": PlaceholderPage(
             context, "YARA Scanner", "Optional rule-based scanning.", 7,
             ["Load rule sets", "Matches with rule name and description",
@@ -108,6 +99,8 @@ class MainWindow(QMainWindow):
             "Analysis History": HistoryPage(context),
             "Evidence Analysis": EvidencePage(context),
             "Reports": ReportsPage(context),
+            "Software Comparison": SoftwareComparisonPage(context),
+            "Digital Signature": SignaturePage(context),
             "Settings": SettingsPage(context),
             **_placeholders(context),
         }
