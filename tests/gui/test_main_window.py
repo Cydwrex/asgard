@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 
 from asgard.config.settings import Settings, SettingsStore
@@ -29,7 +30,9 @@ def test_unbuilt_modules_say_so_instead_of_faking(window: MainWindow) -> None:
     }  # fmt: skip
     for page in placeholders:
         assert page.findChild(type(page.banner)) is not None
-        text = page.findChild(object, "PlaceholderText").text()  # type: ignore[union-attr]
+        label = page.findChild(QLabel, "PlaceholderText")
+        assert label is not None
+        text = label.text()
         assert "has not been built" in text
 
 
