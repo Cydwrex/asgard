@@ -75,6 +75,21 @@ class IntegrityStatus(StrEnum):
     INCOMPLETE = "incomplete"
 
 
+class AccessMode(StrEnum):
+    """How evidence is handled: analysed where it is, or through a verified copy."""
+
+    IN_PLACE = "in_place"
+    VERIFIED_COPY = "verified_copy"
+
+
+class ReportFormat(StrEnum):
+    """Export formats of the reporting layer."""
+
+    PDF = "pdf"
+    JSON = "json"
+    CSV = "csv"
+
+
 class SymlinkPolicy(StrEnum):
     """How the walker treats symbolic links. Links are never followed."""
 

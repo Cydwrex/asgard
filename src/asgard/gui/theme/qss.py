@@ -62,7 +62,17 @@ QProgressBar {{ background: {c["bg.surface"]}; border: 1px solid {c["border"]};
 QProgressBar::chunk {{ background: {c["accent"]}; border-radius: {RADIUS}px; }}
 QStatusBar {{ background: {c["bg.surface"]}; border-top: 1px solid {c["border"]};
     color: {c["text.secondary"]}; }}
-QCheckBox::indicator {{ width: 14px; height: 14px; }}
+QCheckBox::indicator, QRadioButton::indicator {{ width: 14px; height: 14px;
+    border: 1px solid {c["text.secondary"]}; background: {c["bg.surface"]}; }}
+QCheckBox::indicator {{ border-radius: 3px; }}
+QRadioButton::indicator {{ border-radius: 8px; }}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
+    background: {c["accent"]}; border-color: {c["accent"]}; }}
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: {c["border"]}; }}
+QListWidget {{ background: {c["bg.surface"]}; border: 1px solid {c["border"]};
+    border-radius: {RADIUS}px; color: {c["text.primary"]}; }}
+QListWidget::item:selected {{ background: {c["bg.elevated"]}; color: {c["text.primary"]}; }}
+QPushButton#BannerClose {{ padding: 2px; background: transparent; border: none; }}
 QScrollBar:vertical {{ background: {c["bg.base"]}; width: 10px; }}
 QScrollBar::handle:vertical {{ background: {c["border"]}; border-radius: 5px; min-height: 24px; }}
 QScrollBar:horizontal {{ background: {c["bg.base"]}; height: 10px; }}

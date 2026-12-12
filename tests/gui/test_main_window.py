@@ -26,7 +26,7 @@ def test_all_ten_pages_are_reachable(window: MainWindow) -> None:
 def test_unbuilt_modules_say_so_instead_of_faking(window: MainWindow) -> None:
     placeholders = [p for p in window.pages if isinstance(p, PlaceholderPage)]
     assert {p.title for p in placeholders} == {
-        "Software Comparison", "Evidence Analysis", "Digital Signature", "YARA Scanner", "Reports",
+        "Software Comparison", "Digital Signature", "YARA Scanner",
     }  # fmt: skip
     for page in placeholders:
         assert page.findChild(type(page.banner)) is not None

@@ -11,15 +11,15 @@ forensic evidence only through a proper acquisition process and expert review.
 | 1 | Architecture, schema, design system, roadmap | Done |
 | 2 | Foundation: core, platform adapters, SQLite + audit chain | Done |
 | 3 | File Integrity + Metadata modules | Done |
-| 4 | GUI shell (PySide6) | **In review** |
-| 5 | Evidence + reporting (PDF / JSON / CSV) | Not started |
+| 4 | GUI shell (PySide6) | Done |
+| 5 | Evidence + reporting (PDF / JSON / CSV) | **In review** |
 | 6 | Version comparison, PE, digital signatures | Not started |
 | 7 | YARA (optional) | Not started |
 | 8 | Hardening and packaging | Not started |
 
-Start the GUI with `asgard` (or `python -m asgard`). Pages for phases 5-7
-(Software Comparison, Evidence, Digital Signature, YARA, Reports) are shown in
-the navigation as "soon" and open a page that says they are not built yet.
+Start the GUI with `asgard` (or `python -m asgard`). Pages for phases 6-7
+(Software Comparison, Digital Signature, YARA) are shown in the navigation as
+"soon" and open a page that says they are not built yet.
 
 ## What phase 2 contains
 
@@ -70,6 +70,25 @@ with Database("asgard.db") as db:
 - `asgard.config.settings` - JSON settings file next to the database
   (platformdirs user data folder); invalid values fall back to defaults.
 - System fonts are used (Inter / JetBrains Mono are not bundled).
+
+## What phase 5 adds
+
+- `asgard.modules.evidence` (C) - every evidence file is hashed before and
+  after handling. Optional verified working copy: the source is streamed into
+  a new read-only file (never overwriting) and the copy is hashed on its own.
+  Result per file: Verified, Mismatch or Incomplete (an unreadable side is
+  never reported as verified).
+- `EvidenceService.acquire / reverify` - re-verification hashes the sources
+  of an earlier evidence run again and compares them with the hashes recorded
+  then, after integrity-checking that run. Every step is in the audit timeline.
+- `asgard.reporting` - one format-independent report model; PDF (ReportLab),
+  JSON (everything) and CSV (findings table, formula-safe, UTF-8 with BOM).
+- `ReportService.export` - only sealed runs that pass their integrity check
+  are reported. Each report contains the audit timeline, the environment,
+  platform notes, the disclaimer and the chain head at generation time. The
+  SHA-256 of every written file is stored in `reports` and in a
+  `REPORT_EXPORTED` audit entry; `verify_file` detects later edits.
+- GUI: Evidence Analysis and Reports pages are functional.
 
 ## Development
 
