@@ -21,10 +21,11 @@ from asgard.services.signature_service import (
 from asgard.storage.database import Database
 
 LIMITS_NOTE = (
-    "Embedded Authenticode signatures are verified with signify, the same way on Windows and "
-    "Linux, against the Microsoft root list shipped with it. Catalog-signed Windows system "
-    "files show as 'not signed'. Revocation (CRL/OCSP) is not checked. 'Not signed' is an "
-    "observation, not a verdict about the file."
+    "Embedded Authenticode signatures are verified by Asgard itself, the same way on Windows "
+    "and every Linux, against Microsoft's root list (mscerts). Catalog-signed Windows system "
+    "files show as 'not signed'. Revocation (CRL/OCSP) is not checked, and only the first "
+    "signature is verified (nested ones are counted). Unimplemented formats show as "
+    "'unsupported', never as valid. 'Not signed' is an observation, not a verdict."
 )
 
 
@@ -156,7 +157,10 @@ class SignaturePage(Page):
             self.banner.show_message("info", "No EXE/DLL files were found.")
             return
         text = ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in sorted(statuses.items()))
-        bad = sum(statuses.get(s, 0) for s in ("invalid_digest", "invalid", "untrusted", "error"))
+        bad = sum(
+            statuses.get(s, 0)
+            for s in ("invalid_digest", "invalid", "untrusted", "unsupported", "error")
+        )
         self.banner.show_message(
             "warning" if bad else "info", f"{len(outcome.items)} files: {text}."
         )

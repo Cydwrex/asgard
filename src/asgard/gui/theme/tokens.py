@@ -61,6 +61,7 @@ STATUS_STYLES: dict[str, StatusStyle] = {
     "invalid_digest": StatusStyle("Modified after signing", "#F85149", "✕"),
     "untrusted": StatusStyle("Untrusted", "#E3B341", "!"),
     "invalid": StatusStyle("Invalid", "#F85149", "✕"),
+    "unsupported": StatusStyle("Unsupported", "#E3B341", "?"),
     "not_pe": StatusStyle("Not a PE file", "#8B949E", "•"),
     # read status
     "ok": StatusStyle("OK", "#3FB950", "✓"),

@@ -1,22 +1,24 @@
-"""Module D: Authenticode signature check of PE files with :mod:`signify`.
+"""Module D: Authenticode signature check of PE files.
 
-signify parses and verifies the embedded signature in pure Python and the same
-way on Windows and Linux; trust anchors are the Microsoft root list shipped
-with signify (``mscerts``), not the operating system's store.
+Verification is Asgard's own (:mod:`asgard.modules.signature.authenticode`): it
+runs the same way on Windows and on any Linux because it only needs
+:mod:`cryptography` (which bundles OpenSSL) and :mod:`asn1crypto`. Trust anchors are
+Microsoft's root list shipped by :mod:`mscerts`, not the operating system's store.
 
 Limits (also printed in reports):
 
 * Only **embedded** signatures are checked. Windows system files signed
   through security catalogs therefore show as ``not_signed``.
 * Certificate revocation (CRL/OCSP) is not checked.
+* Only the first signature is verified; nested signatures are counted.
 * ``not_signed`` is an observation, never a verdict about the file.
 """
 
 from __future__ import annotations
 
-import io
 import os
-from collections.abc import Iterable
+import struct
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -25,7 +27,7 @@ from typing import Any
 from asgard.core.ports import PlatformAdapter
 from asgard.core.walker import error_code_for
 
-METHOD = "signify"
+METHOD = "asgard-authenticode/1"
 MAX_SIGNED_BYTES = 512 * 1024 * 1024
 
 
@@ -37,6 +39,7 @@ class SignatureStatus(StrEnum):
     INVALID_DIGEST = "invalid_digest"  # file changed after it was signed
     UNTRUSTED = "untrusted"  # certificate chain or validity problem
     INVALID = "invalid"  # signature structure could not be verified
+    UNSUPPORTED = "unsupported"  # uses a feature the checker does not implement
     NOT_PE = "not_pe"
     ERROR = "error"  # file could not be read or the checker failed
 
@@ -71,21 +74,14 @@ class SignatureResult:
 
 
 def availability() -> tuple[bool, str]:
-    """Whether signify can run here, and why not.
-
-    signify needs :mod:`oscrypto`, which loads the system OpenSSL on Linux.
-    """
+    """Whether signature checking can run here, and why not."""
     try:
-        import signify.authenticode  # noqa: F401
-    except Exception as exc:  # ImportError or oscrypto's LibraryNotFoundError
-        hint = ""
-        if type(exc).__name__ == "LibraryNotFoundError":
-            hint = (
-                " (oscrypto 1.3.0, used by signify, cannot read OpenSSL version numbers "
-                "with two-digit parts such as 3.0.13)"
-            )
-        return False, f"Signature checking needs signify: {type(exc).__name__}: {exc}{hint}"
-    return True, "signify is available"
+        import asn1crypto  # noqa: F401
+        import mscerts  # noqa: F401
+        from cryptography.hazmat.backends.openssl import backend
+    except Exception as exc:  # a broken installation, reported instead of faked
+        return False, f"Signature checking needs cryptography, asn1crypto and mscerts: {exc}"
+    return True, f"built-in Authenticode verifier ({backend.openssl_version_text()})"
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -96,25 +92,19 @@ def _iso(value: datetime | None) -> str | None:
     return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-_STATUS_MAP = {
-    "OK": SignatureStatus.VALID,
-    "NOT_SIGNED": SignatureStatus.NOT_SIGNED,
-    "INVALID_DIGEST": SignatureStatus.INVALID_DIGEST,
-    "CERTIFICATE_ERROR": SignatureStatus.UNTRUSTED,
-    "PARSE_ERROR": SignatureStatus.INVALID,
-    "VERIFY_ERROR": SignatureStatus.INVALID,
-    "INCONSISTENT_DIGEST_ALGORITHM": SignatureStatus.INVALID,
-    "UNKNOWN_ERROR": SignatureStatus.ERROR,
-}
-
-
 class SignatureChecker:
     """Checks PE files read through the platform adapter's read-only open."""
 
-    def __init__(self, adapter: PlatformAdapter, trusted_roots: Iterable[bytes] = ()) -> None:
-        """``trusted_roots`` (PEM bytes) replace the default trust anchors; used by tests."""
+    def __init__(
+        self,
+        adapter: PlatformAdapter,
+        trusted_roots: Iterable[bytes] = (),
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        """``trusted_roots`` (PEM bytes) replace the default roots; ``clock`` is for tests."""
         self._adapter = adapter
         self._roots = tuple(trusted_roots)
+        self._clock = clock
 
     def check(self, path: str) -> SignatureResult:
         """Check one file. Never raises for file or signature problems."""
@@ -129,61 +119,55 @@ class SignatureChecker:
             )
         if data[:2] != b"MZ":
             return SignatureResult(SignatureStatus.NOT_PE, detail="no MZ header")
-        try:
-            return self._check_bytes(data)
-        except Exception as exc:  # a checker bug must not stop a whole analysis
-            return SignatureResult(SignatureStatus.ERROR, detail=f"{type(exc).__name__}: {exc}")
+        return self.check_bytes(data)
 
-    def _check_bytes(self, data: bytes) -> SignatureResult:
-        from signify.authenticode.signed_file import SignedPEFile
-        from signify.exceptions import SignedPEParseError
-        from signify.x509 import Certificate, CertificateStore
+    def check_bytes(self, data: bytes) -> SignatureResult:
+        """Check PE image bytes; every failure becomes a non-valid status."""
+        from asgard.modules.signature import authenticode as ac
 
-        kwargs: dict[str, Any] = {"signature_types": "embedded"}
+        roots = None
         if self._roots:
-            store = CertificateStore(
-                [Certificate.from_pem(pem) for pem in self._roots], trusted=True
-            )
-            kwargs["trusted_certificate_store"] = store
+            roots = [c for pem in self._roots for c in ac.load_pem_certificates(pem)]
+        now = self._clock() if self._clock else None
+        found = ac.Verification()
+        status = SignatureStatus.VALID
+        problem: str | None = None
         try:
-            signed = SignedPEFile(io.BytesIO(data))
-            result, error = signed.explain_verify(**kwargs)
-        except SignedPEParseError as exc:
+            ac.AuthenticodeVerifier(roots, now).verify(data, found)
+        except ac.NotPEError as exc:
             return SignatureResult(SignatureStatus.NOT_PE, detail=str(exc))
-        status = _STATUS_MAP.get(result.name, SignatureStatus.ERROR)
-        if status is SignatureStatus.NOT_SIGNED:
-            return SignatureResult(status, detail="no embedded Authenticode signature")
-        d = self._signer_details(signed)
-        return SignatureResult(
-            status,
-            signer_subject=d.get("signer_subject"),
-            issuer=d.get("issuer"),
-            serial=d.get("serial"),
-            not_before=d.get("not_before"),
-            not_after=d.get("not_after"),
-            countersigned_at=d.get("countersigned_at"),
-            detail=None if error is None else f"{type(error).__name__}: {error}",
-        )
+        except ac.NotSignedError:
+            return SignatureResult(
+                SignatureStatus.NOT_SIGNED, detail="no embedded Authenticode signature"
+            )
+        except ac.DigestMismatchError as exc:
+            status, problem = SignatureStatus.INVALID_DIGEST, str(exc)
+        except ac.UntrustedError as exc:
+            status, problem = SignatureStatus.UNTRUSTED, str(exc)
+        except ac.UnsupportedError as exc:
+            status, problem = SignatureStatus.UNSUPPORTED, str(exc)
+        except ac.InvalidSignatureError as exc:
+            status, problem = SignatureStatus.INVALID, str(exc)
+        except (ValueError, TypeError, KeyError, IndexError, struct.error) as exc:
+            # malformed ASN.1 or headers: fail closed
+            status, problem = SignatureStatus.INVALID, f"malformed signature: {exc}"
+        except Exception as exc:  # a checker bug must not stop a whole analysis
+            status, problem = SignatureStatus.ERROR, f"{type(exc).__name__}: {exc}"
+        return _result(status, found, problem)
 
-    @staticmethod
-    def _signer_details(signed: Any) -> dict[str, str | None]:
-        """Signer certificate fields of the first embedded signature (best effort)."""
-        try:
-            signature = next(iter(signed.iter_embedded_signatures()))
-        except Exception:
-            return {}
-        info = signature.signer_info
-        out: dict[str, str | None] = {
-            "issuer": info.issuer.dn,
-            "serial": format(info.serial_number, "x"),
-        }
-        for cert in signature.certificates:
-            if cert.serial_number == info.serial_number and cert.issuer == info.issuer:
-                out["signer_subject"] = cert.subject.dn
-                out["not_before"] = _iso(cert.valid_from)
-                out["not_after"] = _iso(cert.valid_to)
-                break
-        counter = getattr(info, "countersigner", None)
-        if counter is not None:
-            out["countersigned_at"] = _iso(getattr(counter, "signing_time", None))
-        return out
+
+def _result(status: SignatureStatus, found: Any, problem: str | None) -> SignatureResult:
+    notes = ([problem] if problem else []) + list(found.notes)
+    if found.digest_algorithm:
+        notes.append(f"digest {found.digest_algorithm}")
+    cert = found.signer
+    return SignatureResult(
+        status,
+        signer_subject=cert.subject.rfc4514_string() if cert else None,
+        issuer=cert.issuer.rfc4514_string() if cert else None,
+        serial=format(cert.serial_number, "x") if cert else None,
+        not_before=_iso(cert.not_valid_before_utc) if cert else None,
+        not_after=_iso(cert.not_valid_after_utc) if cert else None,
+        countersigned_at=_iso(found.signed_at),
+        detail="; ".join(notes) or None,
+    )

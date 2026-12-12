@@ -98,13 +98,19 @@ with Database("asgard.db") as db:
   the same rules as module A (content only by default, because two installs
   never share timestamps) and lists structural PE differences of modified
   EXE/DLL files. Stored as two sealed runs (old snapshot + comparison).
-- `asgard.modules.signature` (D) - embedded Authenticode signatures checked
-  with `signify`: valid, not signed, modified after signing, untrusted,
-  invalid. Signer, issuer, validity and timestamp are recorded. Optional in
-  version comparisons (signature status changes are listed).
+- `asgard.modules.signature` (D) - Asgard's own Authenticode verifier for
+  embedded signatures (`cryptography` + `asn1crypto`, so it behaves the same on
+  Windows and every Linux): PE image hash, PKCS #7 signer, certificate chain to
+  Microsoft's roots (`mscerts`), code-signing EKU, RFC 3161 and legacy time
+  stamps. Statuses: valid, not signed, modified after signing, untrusted,
+  invalid, unsupported. It fails closed: nothing it cannot check is shown as
+  valid. Signer, issuer, validity and verified time stamp are recorded.
+  Optional in version comparisons (signature status changes are listed).
+  CI compares its verdicts with the `signify` library on test and real files.
 - Reports include PE tables, PE differences and signature results.
 - Test fixtures in `tests/fixtures/pe` are built by `make_fixtures.sh`
-  (mingw-w64, osslsigncode, a self-signed test certificate).
+  (mingw-w64, osslsigncode, self-signed test root, intermediate and time-stamp
+  certificates; the test TSA key is committed on purpose).
 
 ## Development
 

@@ -99,8 +99,8 @@ class SignatureService:
             "algorithms": [a.value for a in self._options.algorithms],
             "symlink_policy": self._options.symlink_policy.value,
             "exclude_patterns": list(self._options.exclude_patterns),
-            "method": "signify (embedded signatures only)",
-            "trust_anchors": "custom" if self._custom_roots else "signify/mscerts",
+            "method": "Asgard Authenticode verifier (embedded signatures only)",
+            "trust_anchors": "custom" if self._custom_roots else "mscerts (Microsoft roots)",
             "revocation_checked": False,
         }
         items: list[SignatureItem] = []
