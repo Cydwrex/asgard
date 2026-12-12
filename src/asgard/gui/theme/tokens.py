@@ -63,6 +63,10 @@ STATUS_STYLES: dict[str, StatusStyle] = {
     "invalid": StatusStyle("Invalid", "#F85149", "✕"),
     "unsupported": StatusStyle("Unsupported", "#E3B341", "?"),
     "not_pe": StatusStyle("Not a PE file", "#8B949E", "•"),
+    # YARA
+    "matched": StatusStyle("Rule matched", "#E3B341", "!"),
+    "no_match": StatusStyle("No match", "#8B949E", "○"),
+    "not_scanned": StatusStyle("Not scanned", "#8B949E", "↷"),
     # read status
     "ok": StatusStyle("OK", "#3FB950", "✓"),
     "skipped_symlink": StatusStyle("Skipped (link)", "#8B949E", "↷"),

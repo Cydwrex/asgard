@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -725,3 +725,57 @@ class VersionComparisonRepository:
             r["run_id"], r["old_root"], r["new_root"], r["old_label"], r["new_label"],
             json.loads(r["summary_json"]),
         )  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class YaraMatchRow:
+    """A row of ``yara_matches`` with the file path."""
+
+    rel_path: str
+    ruleset_sha256: str
+    rule_name: str
+    namespace: str | None
+    tags: str | None
+    meta: dict[str, Any]
+
+
+class YaraRepository:
+    """YARA matches (``yara_matches``) linked to file records."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add_many(
+        self, run_id: str, ruleset_sha256: str, matches: Mapping[str, Sequence[Mapping[str, Any]]]
+    ) -> int:
+        """Store ``{rel_path: [YaraMatch.as_row(), ...]}`` for records of ``run_id``."""
+        count = 0
+        with self._db.transaction() as tx:
+            ids = _ids_for_run(tx, run_id)
+            for rel_path, rows in sorted(matches.items()):
+                if rel_path not in ids:
+                    raise IntegrityViolationError(f"no file record for {rel_path} in {run_id}")
+                for r in rows:
+                    insert_hashed(tx, "yara_matches", {
+                        "file_record_id": ids[rel_path], "ruleset_sha256": ruleset_sha256,
+                        "rule_name": r["rule_name"], "namespace": r.get("namespace"),
+                        "tags": r.get("tags"), "meta_json": r.get("meta_json"),
+                    })  # fmt: skip
+                    count += 1
+        return count
+
+    def list_for_run(self, run_id: str) -> list[YaraMatchRow]:
+        """Matches of a run ordered by path, namespace and rule."""
+        rows = self._db.conn.execute(
+            "SELECT y.*, f.rel_path FROM yara_matches y"
+            " JOIN file_records f ON f.id = y.file_record_id WHERE f.run_id = ?"
+            " ORDER BY f.rel_path, y.namespace, y.rule_name, y.id",
+            (run_id,),
+        ).fetchall()
+        return [
+            YaraMatchRow(
+                r["rel_path"], r["ruleset_sha256"], r["rule_name"], r["namespace"], r["tags"],
+                json.loads(r["meta_json"]) if r["meta_json"] else {},
+            )
+            for r in rows
+        ]  # fmt: skip

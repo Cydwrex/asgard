@@ -33,6 +33,7 @@ asgard = "asgard.app:main"
 
 [project.optional-dependencies]
 windows = ["pywin32>=306; sys_platform == 'win32'"]
+yara = ["yara-python>=4.5"]
 dev = [
     "pytest>=9.0",
     "pytest-cov>=6.0",
@@ -98,7 +99,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "Analysis modules are independent of each other"
 type = "independence"
-modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence", "asgard.modules.version_compare", "asgard.modules.signature"]
+modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence", "asgard.modules.version_compare", "asgard.modules.signature", "asgard.modules.yara_scan"]
 
 [[tool.importlinter.contracts]]
 name = "Analysis modules never touch the database"
@@ -115,5 +116,5 @@ allow_indirect_imports = true
 
 [[tool.mypy.overrides]]
 # pefile ships without type information.
-module = ["pefile", "asn1crypto", "asn1crypto.*", "mscerts"]
+module = ["pefile", "asn1crypto", "asn1crypto.*", "mscerts", "yara"]
 ignore_missing_imports = true

@@ -81,6 +81,21 @@ report will contain.
 - Version comparison compares content only by default; timestamps and
   owners of two installs differ by nature.
 
+## YARA (phase 7)
+
+- Optional: needs `yara-python` (`pip install "asgard[yara]"`). PyPI has
+  wheels for Windows (win_amd64, win32) and Linux (manylinux); other systems
+  build it from source. Without it the YARA page is disabled and says why.
+- Rules must be UTF-8. `include` is refused, so a rule set is exactly the
+  files that were selected; their SHA-256 values and the combined rule-set
+  hash are stored with the run.
+- Files over 256 MiB are not scanned, and a rule that runs longer than 60 s on
+  one file stops with a TIMEOUT error for that file. Both are listed.
+- Rules may use the YARA modules `pe`, `elf`, `math`, `hash` and `dotnet`;
+  CI checks that the PyPI build has them on Windows and Linux. `cuckoo` and
+  `magic` are not part of that build.
+- A match is an observation ("this rule matched"), not a verdict.
+
 ## Verification status (phase 2)
 
 - Linux: all tests run and pass.
