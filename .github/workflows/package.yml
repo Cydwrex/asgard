@@ -3,8 +3,12 @@ name: Package
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -64,3 +68,39 @@ jobs:
             asgard-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Checksums
+        working-directory: artifacts
+        run: sha256sum asgard-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "Asgard $GITHUB_REF_NAME" --notes-file - \
+            artifacts/asgard-windows-x64.zip artifacts/asgard-linux-x86_64.tar.gz \
+            artifacts/SHA256SUMS.txt <<'NOTES'
+          Packaged builds of Asgard (education / lab use). No installer: unpack and run.
+
+          - **Windows 10/11 (x64):** unzip `asgard-windows-x64.zip`, run `asgard\asgard.exe`.
+            The build is not code-signed; if SmartScreen warns, choose *More info -> Run anyway*.
+            `asgard-cli.exe --self-check` checks the installation.
+          - **Linux (x86-64, glibc 2.39+, e.g. Ubuntu 24.04+):** `tar xzf asgard-linux-x86_64.tar.gz`,
+            run `asgard/asgard` (`asgard/asgard --self-check` to check).
+          - Verify downloads with `SHA256SUMS.txt`.
+
+          Both builds passed `--self-check` in CI before this release was created.
+          Known limits: docs/platform-limitations.md.
+          NOTES
