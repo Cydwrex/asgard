@@ -1,4 +1,4 @@
-"""Software Comparison and Digital Signature pages."""
+"""Software Comparison, Digital Signature and YARA Scanner pages."""
 
 from __future__ import annotations
 
@@ -80,3 +80,51 @@ def test_signature_page_runs_when_available(
     assert statuses == {"plain.exe": "not_signed", "signed.exe": "untrusted"}
     page.table.selectRow(0)
     assert "Signer:" in page.detail.toPlainText()
+
+
+# --- YARA Scanner (phase 7) ------------------------------------------------------------
+
+YARA_RULES = Path(__file__).resolve().parent.parent / "fixtures" / "yara"
+
+
+def test_yara_page_states_availability(window: MainWindow) -> None:
+    from asgard.gui.pages.yara import YaraPage
+    from asgard.modules.yara_scan import availability as yara_availability
+
+    window.show_page(PAGE_NAMES.index("YARA Scanner"))
+    page = window.page("YARA Scanner")
+    assert isinstance(page, YaraPage)
+    available, _reason = yara_availability()
+    assert page.run_button.isEnabled() is available
+    if not available:
+        assert page.banner.kind == "warning" and "not installed" in page.banner.label.text()
+
+
+def test_yara_page_scans_when_available(
+    qtbot: QtBot, window: MainWindow, context: AppContext, tmp_path: Path
+) -> None:
+    from asgard.gui.pages.yara import YaraPage
+    from asgard.modules.yara_scan import availability as yara_availability
+
+    if not yara_availability()[0]:
+        pytest.skip(yara_availability()[1])
+    folder = tmp_path / "scan"
+    folder.mkdir()
+    (folder / "hit.txt").write_text("ASGARD-TEST-MARKER")
+    (folder / "clean.txt").write_text("nothing")
+    window.show_page(PAGE_NAMES.index("YARA Scanner"))
+    page = window.page("YARA Scanner")
+    assert isinstance(page, YaraPage)
+    page.start()
+    assert page.banner.kind == "warning"  # target and rules are required
+    page.path.set_path(str(folder))
+    page.rules.set_path(str(YARA_RULES))
+    page.run_button.click()
+    qtbot.waitUntil(lambda: not context.busy, timeout=JOB_TIMEOUT)
+    statuses = {r["rel_path"]: r["status"] for r in page.model.rows}
+    assert statuses == {"hit.txt": "matched", "clean.txt": "no_match"}
+    assert page.model.rows[0]["rel_path"] == "hit.txt"  # matches first
+    page.table.selectRow(0)
+    detail = page.detail.toPlainText()
+    assert "Rule: Asgard_Test_Marker" in detail and "$marker at offset 0" in detail
+    assert "1 with matches" in page.banner.label.text()

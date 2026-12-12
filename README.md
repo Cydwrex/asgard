@@ -13,12 +13,13 @@ forensic evidence only through a proper acquisition process and expert review.
 | 3 | File Integrity + Metadata modules | Done |
 | 4 | GUI shell (PySide6) | Done |
 | 5 | Evidence + reporting (PDF / JSON / CSV) | Done |
-| 6 | Version comparison, PE, digital signatures | **In review** |
-| 7 | YARA (optional) | Not started |
+| 6 | Version comparison, PE, digital signatures | Done |
+| 7 | YARA (optional) | **In review** |
 | 8 | Hardening and packaging | Not started |
 
-Start the GUI with `asgard` (or `python -m asgard`). The YARA page (phase 7)
-is shown in the navigation as "soon" and says it is not built yet.
+Start the GUI with `asgard` (or `python -m asgard`). All ten pages are built.
+YARA scanning needs the optional extra: `pip install -e ".[yara]"`; without it
+the YARA page says so and everything else works.
 
 ## What phase 2 contains
 
@@ -111,6 +112,23 @@ with Database("asgard.db") as db:
 - Test fixtures in `tests/fixtures/pe` are built by `make_fixtures.sh`
   (mingw-w64, osslsigncode, self-signed test root, intermediate and time-stamp
   certificates; the test TSA key is committed on purpose).
+
+## What phase 7 adds
+
+- `asgard.modules.yara_scan` (F, optional) - YARA rules with `yara-python`
+  (wheels for Windows and Linux): one `.yar`/`.yara` file or a folder of them,
+  one namespace per file, `include` disabled so the recorded rule-set SHA-256
+  covers every rule that ran. Files are opened read-only by Asgard and given
+  to YARA as bytes. Per-file timeout (60 s) and size limit (256 MiB); files
+  not scanned are listed with the reason.
+- `YaraService` stores a sealed YARA run: file records plus `yara_matches`
+  (rule, rule file, tags, meta and the first 20 matched strings with offsets),
+  rule files and their hashes in the run parameters.
+- YARA Scanner page (matches first, detail pane with meta and string offsets);
+  the status bar shows whether YARA is available. Reports gain "YARA matches",
+  "YARA rule files" and "Files not scanned" tables.
+- Without `yara-python` the page and the status bar say "not installed"; no
+  run is created and nothing is faked.
 
 ## Development
 

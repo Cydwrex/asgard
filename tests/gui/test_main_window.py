@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 
 from asgard.config.settings import Settings, SettingsStore
@@ -23,17 +22,10 @@ def test_all_ten_pages_are_reachable(window: MainWindow) -> None:
         assert window.stack.currentWidget() is window.page(name)
 
 
-def test_unbuilt_modules_say_so_instead_of_faking(window: MainWindow) -> None:
-    placeholders = [p for p in window.pages if isinstance(p, PlaceholderPage)]
-    assert {p.title for p in placeholders} == {
-        "YARA Scanner",
-    }  # fmt: skip
-    for page in placeholders:
-        assert page.findChild(type(page.banner)) is not None
-        label = page.findChild(QLabel, "PlaceholderText")
-        assert label is not None
-        text = label.text()
-        assert "has not been built" in text
+def test_every_page_is_built(window: MainWindow) -> None:
+    """Phase 7 built the last placeholder (YARA); no page fakes a feature."""
+    assert not [p for p in window.pages if isinstance(p, PlaceholderPage)]
+    assert window.yara_label.text() in {"YARA: available", "YARA: not installed"}
 
 
 def test_settings_roundtrip(window: MainWindow, context: AppContext) -> None:

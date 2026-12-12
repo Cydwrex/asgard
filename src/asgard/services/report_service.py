@@ -36,6 +36,7 @@ from asgard.storage.repositories import (
     SignatureRepository,
     SignatureRow,
     VersionComparisonRepository,
+    YaraRepository,
 )
 from asgard.storage.verify import verify_run
 
@@ -236,6 +237,8 @@ class ReportService:
                    ("permissions", "Permissions"), ("sha256", "SHA-256"),
                    ("sha512", "SHA-512"), ("error", "Error")]  # fmt: skip
         extra = self._pe_tables(run.id)
+        if run.run_type is RunType.YARA:
+            extra += self._yara_tables(run)
         return Table("Files", columns, [_file_row(r) for r in records],
                      mono=frozenset({"path", "sha256", "sha512"}),
                      wide=frozenset({"path", "sha256", "sha512"})), extra  # fmt: skip
@@ -303,6 +306,47 @@ class ReportService:
         sigs = SignatureRepository(self._db).list_for_run(run_id)
         if sigs:
             tables.append(signature_table(sigs))
+        return tables
+
+    def _yara_tables(self, run: RunRow) -> list[Table]:
+        """Matches, the rule files that ran and files that were not scanned."""
+        p = run.parameters
+        matches = YaraRepository(self._db).list_for_run(run.id)
+        rows = [
+            {"path": m.rel_path, "rule": m.rule_name, "namespace": m.namespace, "tags": m.tags,
+             "meta": ", ".join(f"{k}={v}" for k, v in sorted(m.meta.get("meta", {}).items()))
+             or None,
+             "strings": ", ".join(f"{s['identifier']}@{s['offset']}"
+                                  for s in m.meta.get("strings", [])) or None}
+            for m in matches
+        ]  # fmt: skip
+        tables = [
+            Table(
+                "YARA matches",
+                [("path", "Path"), ("rule", "Rule"), ("namespace", "Rule file"),
+                 ("tags", "Tags"), ("meta", "Meta"), ("strings", "Strings (first 20)")],
+                rows,
+                note="A match means a rule matched, not that the file is malicious. "
+                f"Rule set SHA-256: {p.get('ruleset_sha256')}.",
+                mono=frozenset({"path", "strings"}), wide=frozenset({"path", "meta", "strings"}),
+            ),
+            Table(
+                "YARA rule files",
+                [("namespace", "Rule file"), ("sha256", "SHA-256")],
+                list(p.get("rule_files", [])),
+                note=f"{p.get('rule_count')} rules, {p.get('engine')}, "
+                f"timeout {p.get('timeout_s')} s per file, files over "
+                f"{p.get('max_bytes')} bytes not scanned. includes are disabled.",
+                mono=frozenset({"namespace", "sha256"}), wide=frozenset({"sha256"}),
+            ),
+        ]  # fmt: skip
+        problems = run.summary.get("problems", []) if run.summary else []
+        if problems:
+            tables.append(Table(
+                "Files not scanned",
+                [("rel_path", "Path"), ("problem", "Reason")], list(problems),
+                mono=frozenset({"rel_path"}), wide=frozenset({"rel_path", "problem"}),
+            ))  # fmt: skip
         return tables
 
     def _version_tables(self, run: RunRow) -> list[Table]:

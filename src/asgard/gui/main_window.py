@@ -28,6 +28,8 @@ from asgard.gui.pages.reports import ReportsPage
 from asgard.gui.pages.settings import SettingsPage
 from asgard.gui.pages.signature import SignaturePage
 from asgard.gui.pages.software_comparison import SoftwareComparisonPage
+from asgard.gui.pages.yara import YaraPage
+from asgard.services.yara_service import yara_available
 
 PAGE_NAMES = (
     "Dashboard",
@@ -44,13 +46,9 @@ PAGE_NAMES = (
 
 
 def _placeholders(context: AppContext) -> dict[str, Page]:
-    return {
-        "YARA Scanner": PlaceholderPage(
-            context, "YARA Scanner", "Optional rule-based scanning.", 7,
-            ["Load rule sets", "Matches with rule name and description",
-             "Works only when yara-python is installed; other features never depend on it"],
-        ),
-    }  # fmt: skip
+    """Pages of features planned for later phases (none left)."""
+    del context
+    return {}
 
 
 class MainWindow(QMainWindow):
@@ -101,6 +99,7 @@ class MainWindow(QMainWindow):
             "Reports": ReportsPage(context),
             "Software Comparison": SoftwareComparisonPage(context),
             "Digital Signature": SignaturePage(context),
+            "YARA Scanner": YaraPage(context),
             "Settings": SettingsPage(context),
             **_placeholders(context),
         }
@@ -120,6 +119,10 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.job_label, 1)
         self.db_label = QLabel(f"Database: {context.database_path}")
         self.statusBar().addPermanentWidget(self.db_label)
+        yara_ok, yara_reason = yara_available()
+        self.yara_label = QLabel("YARA: available" if yara_ok else "YARA: not installed")
+        self.yara_label.setToolTip(yara_reason)
+        self.statusBar().addPermanentWidget(self.yara_label)
         context.job_started.connect(lambda t: self.job_label.setText(f"▶ {t}"))
         context.job_finished.connect(lambda: self.job_label.setText("Idle"))
         context.data_changed.connect(self._refresh_current)
