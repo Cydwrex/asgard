@@ -9,15 +9,15 @@ forensic evidence only through a proper acquisition process and expert review.
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1 | Architecture, schema, design system, roadmap | Done |
-| 2 | Foundation: core, platform adapters, SQLite + audit chain | **In review** |
-| 3 | File Integrity + Metadata modules | Not started |
+| 2 | Foundation: core, platform adapters, SQLite + audit chain | Done |
+| 3 | File Integrity + Metadata modules | **In review** |
 | 4 | GUI shell (PySide6) | Not started |
 | 5 | Evidence + reporting (PDF / JSON / CSV) | Not started |
 | 6 | Version comparison, PE, digital signatures | Not started |
 | 7 | YARA (optional) | Not started |
 | 8 | Hardening and packaging | Not started |
 
-There is no GUI yet. Phase 2 provides the tested foundation the modules build on.
+There is no GUI yet; everything below is usable from Python and fully tested.
 
 ## What phase 2 contains
 
@@ -29,6 +29,32 @@ There is no GUI yet. Phase 2 provides the tested foundation the modules build on
 - `asgard.storage` - SQLite schema (12 tables), migrations, append-only
   hash-chained audit log, row hashes, sealed runs and a whole-database
   integrity verifier.
+
+## What phase 3 adds
+
+- `asgard.core.diff_engine` - classifies every path as Added, Modified,
+  Deleted, Unchanged, Metadata Changed or Error. Unreadable entries and files
+  under unlistable directories are Error, never Unchanged or Deleted.
+  Platform-unsupported fields are skipped, not reported as changes.
+- `asgard.modules.integrity` (A) - baseline scans and comparisons, manifest digest.
+- `asgard.modules.metadata` (E) - MIME detection (content first, extension
+  fallback, the method is recorded), timestamps, permissions, owner, notes.
+  PE version/vendor info follows in phase 6.
+- `asgard.services` - `IntegrityService.create_baseline / compare_with_baseline`
+  and `MetadataService.analyze`. Every run is recorded, audited and sealed,
+  also when cancelled or failed. A baseline is integrity-checked before use.
+
+```python
+from asgard.storage.database import Database
+from asgard.services.integrity_service import IntegrityService
+
+with Database("asgard.db") as db:
+    svc = IntegrityService(db)
+    base = svc.create_baseline("/lab/app", "before-update")
+    # ... later ...
+    result = svc.compare_with_baseline(base.run.run_id)
+    print(result.counts)
+```
 
 ## Development
 
