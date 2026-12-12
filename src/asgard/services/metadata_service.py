@@ -65,7 +65,11 @@ class MetadataService:
             records, found = self._analyzer.analyze(target, cancel=cancel, progress=progress)
             pe_infos = self._pe_details(target, found)
             reports.extend(
-                replace(r, version_info=dict(pe_infos[r.rel_path].version_info))
+                replace(
+                    r,
+                    version_info=dict(pe_infos[r.rel_path].version_info),
+                    notes={k: v for k, v in r.notes.items() if k != "version_info"},
+                )
                 if r.rel_path in pe_infos else r
                 for r in found
             )  # fmt: skip

@@ -56,7 +56,15 @@ def test_baseline_compare_flow(
 
     page.search.setText("a.txt")
     page.table.selectRow(0)
-    assert "content_sha256" in page.detail.toPlainText()
+    detail = page.detail.toPlainText()
+    assert "Content changed and the size changed by +2 bytes." in detail
+    assert "Content (SHA-256)" in detail and "What it means" in detail
+
+    page.clear_results()
+    assert page.model.rows == [] and page.detail.toPlainText() == ""
+    assert not page.banner.isVisible()
+    assert page.filter_buttons[ChangeType.ADDED].text() == "+ Added"
+    assert page.baseline_combo.count() > 0  # recorded baselines are not touched
 
     window.open_page("Dashboard")
     dashboard = window.page("Dashboard")

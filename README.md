@@ -4,6 +4,11 @@
 Education and laboratory use. Results are technical observations; they become
 forensic evidence only through a proper acquisition process and expert review.
 
+**Kullanım kılavuzu (Türkçe):** [docs/KULLANIM_KILAVUZU.md](docs/KULLANIM_KILAVUZU.md)
+explains every module with examples. Its PDF (`Asgard-Kullanim-Kilavuzu.pdf`) is on
+the [Releases](https://github.com/Cydwrex/asgard/releases) page and inside the
+packages; build it locally with `python packaging/build_guide.py`.
+
 ## Status
 
 | Phase | Scope | State |

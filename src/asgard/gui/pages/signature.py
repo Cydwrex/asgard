@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QSplitter, QW
 
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.explain import section, signature_meaning
 from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel
 from asgard.gui.pages.base import Page, make_table
@@ -40,11 +41,29 @@ def signature_rows(items: list[SignatureItem]) -> list[dict[str, Any]]:
             "signer": i.result.signer_subject,
             "issuer": i.result.issuer,
             "not_after": i.result.not_after,
+            "explanation": short_signature(i.result.status.value),
             "version": None if i.pe is None else i.pe.version_info.get("FileVersion"),
             "item": i,
         }
         for i in items
     ]
+
+
+SIGNATURE_SUMMARY = {
+    "valid": N_("Signed and unchanged; publisher confirmed."),
+    "not_signed": N_("No signature; publisher unknown."),
+    "invalid_digest": N_("Changed after signing!"),
+    "untrusted": N_("Signed, but the certificate is not trusted."),
+    "invalid": N_("Signature damaged; cannot be checked."),
+    "unsupported": N_("Signature type not supported; result unknown."),
+    "not_pe": N_("Not a program file."),
+    "error": N_("Could not be read."),
+}
+
+
+def short_signature(status: str) -> str:
+    """Short explanation for the table."""
+    return tr(SIGNATURE_SUMMARY[status]) if status in SIGNATURE_SUMMARY else status
 
 
 def describe_signature(item: SignatureItem) -> str:
@@ -54,6 +73,20 @@ def describe_signature(item: SignatureItem) -> str:
     lines = [
         tr("File: {value}", value=item.rel_path),
         tr("Status: {value}", value=status_style(r.status.value).label),
+        "",
+        *section(tr("What it means"), [signature_meaning(r.status.value)]),
+        *section(
+            tr("Who signed it"),
+            [
+                tr("Signer: {value}", value=r.signer_subject or dash),
+                tr("Issuer: {value}", value=r.issuer or dash),
+                tr(
+                    "The signer is the publisher named in the certificate; the issuer is the "
+                    "certificate authority that vouched for it."
+                ),
+            ],
+        ),
+        "■ " + tr("Technical details"),
         tr("Signer: {value}", value=r.signer_subject or dash),
         tr("Issuer: {value}", value=r.issuer or dash),
         tr("Serial: {value}", value=r.serial or dash),
@@ -63,7 +96,7 @@ def describe_signature(item: SignatureItem) -> str:
         tr("Method: {value}", value=r.method),
     ]
     if r.detail:
-        lines += ["", tr("Detail: {value}", value=r.detail)]
+        lines.append(tr("Detail: {value}", value=r.detail))
     if item.pe is not None:
         pe = item.pe
         lines += ["", f"PE: {pe.machine}, {pe.subsystem}, {'DLL' if pe.is_dll else 'EXE'}"]
@@ -75,6 +108,7 @@ class SignaturePage(Page):
     """Check Authenticode signatures of EXE/DLL files."""
 
     title = "Digital Signature"
+    clearable = True
     subtitle = "Authenticode signatures of EXE and DLL files: status, signer and validity."
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
@@ -111,6 +145,7 @@ class SignaturePage(Page):
                 Column("issuer", tr("Issuer")),
                 Column("not_after", tr("Valid to")),
                 Column("version", tr("File version")),
+                Column("explanation", tr("Explanation")),
             ]
         )
         self.table = make_table()

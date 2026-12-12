@@ -28,6 +28,25 @@ RUN_TYPE_LABELS = {
 }
 
 
+RUN_STATUS_MEANING = {
+    "running": N_("Still running (or Asgard was closed while it ran)."),
+    "completed": N_("Finished and every entry was read."),
+    "completed_with_errors": N_(
+        "Finished, but some entries could not be read; they are listed as errors."
+    ),
+    "cancelled": N_("Stopped by the user; the partial result was kept."),
+    "failed": N_("Stopped by an error before it could finish."),
+}
+
+
+def run_status_meaning(status: str, *, sealed: bool) -> str:
+    """What a run status means, and whether the record is sealed."""
+    text = tr(RUN_STATUS_MEANING[status]) if status in RUN_STATUS_MEANING else status
+    if sealed:
+        text += " " + tr("The record is sealed: its results can no longer be changed.")
+    return text
+
+
 def run_type_label(value: str) -> str:
     """Readable, translated name of a run type."""
     return tr(RUN_TYPE_LABELS[value]) if value in RUN_TYPE_LABELS else value
@@ -156,6 +175,7 @@ class HistoryPage(Page):
             tr("Run ID: {value}", value=run.id),
             tr("Type: {value}", value=run_type_label(run.run_type.value)),
             tr("Status: {value}", value=status_style(run.status.value).label),
+            "  " + run_status_meaning(run.status.value, sealed=run.sealed),
             tr("Target: {value}", value=run.target_path),
             tr("Hash algorithms: {value}", value=", ".join(a.value for a in run.hash_algorithms)),
             tr("Started: {value}", value=run.started_at),

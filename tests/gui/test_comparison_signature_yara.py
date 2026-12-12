@@ -47,7 +47,9 @@ def test_compare_two_versions(
     page.search.setText("app.exe")
     page.table.selectRow(0)
     detail = page.detail.toPlainText()
-    assert "PE differences:" in detail and "version.FileVersion" in detail
+    assert "Program structure differences" in detail
+    assert "Version resource FileVersion" in detail
+    assert "A new build" in detail
 
 
 def test_signature_page_states_availability(window: MainWindow) -> None:

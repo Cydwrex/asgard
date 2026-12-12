@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from asgard.core.enums import AccessMode, HashAlgorithm, RunType
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.explain import error_text, evidence_meaning, human_size, ns_to_text, section
 from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel
 from asgard.gui.pages.base import Page, make_table
@@ -59,43 +60,88 @@ def item_rows(items: list[EvidenceItemOutcome]) -> list[dict[str, Any]]:
             if i.post is None
             else i.post.hashes.get(HashAlgorithm.SHA256)
             or i.post.hashes.get(HashAlgorithm.SHA512),
-            "reason": i.reason,
+            "reason": evidence_summary(i.status.value),
             "item": i,
         }
         for i in items
     ]
 
 
+EVIDENCE_SUMMARY = {
+    "verified": N_("Before and after hashes match: unchanged."),
+    "mismatch": N_("Hashes differ: the file or the copy is not identical."),
+    "incomplete": N_("A reading failed: integrity not confirmed."),
+}
+
+
+def evidence_summary(status: str) -> str:
+    """Short verdict for the table."""
+    return tr(EVIDENCE_SUMMARY[status]) if status in EVIDENCE_SUMMARY else status
+
+
 def _observation_lines(title: str, obs: HashObservation | None) -> list[str]:
     if obs is None:
-        return [tr("{side}: not taken", side=title)]
+        return [tr("{side}: not taken", side=title), ""]
     lines = [f"{title}: {obs.path}", "  " + tr("at: {time}", time=obs.at or "–")]
     if obs.error_code:
-        message = tr("error: {code} {message}", code=obs.error_code,
-                     message=obs.error_message or "")  # fmt: skip
-        lines.append(f"  {message}".rstrip())
+        lines.append("  " + tr("could not be read: {cause}",
+                               cause=error_text(obs.error_code, obs.error_message)))  # fmt: skip
     lines += [f"  {a.value}: {h}" for a, h in sorted(obs.hashes.items())]
     if obs.metadata is not None:
         m = obs.metadata
-        lines.append(
-            "  " + tr("size: {size} bytes", size=m.size)
-            + f", mtime_ns: {m.mtime_ns}, atime_ns: {m.atime_ns}"
-        )  # fmt: skip
-    return lines
+        lines.append("  " + tr("size: {size}", size=human_size(m.size)))
+        lines.append("  " + tr("modified: {time}", time=ns_to_text(m.mtime_ns)))
+        lines.append("  " + tr("accessed: {time}", time=ns_to_text(m.atime_ns)))
+    return [*lines, ""]
+
+
+def _hash_checks(item: EvidenceItemOutcome) -> list[str]:
+    """``SHA-256: before = after ✓`` lines for every reading pair."""
+    checks: list[str] = []
+    pairs = [(tr("after"), item.post)]
+    if item.copy is not None:
+        pairs.insert(0, (tr("working copy"), item.copy))
+    for algo, before in sorted(item.pre.hashes.items()):
+        for label, other in pairs:
+            if other is None or algo not in other.hashes:
+                continue
+            same = other.hashes[algo] == before
+            mark = "✓" if same else "✕"
+            verdict = tr("identical") if same else tr("DIFFERENT")
+            checks.append(f"{mark} {algo.value.upper().replace('SHA', 'SHA-')}: " + tr(
+                "before = {other}: {verdict}", other=label, verdict=verdict))  # fmt: skip
+    pre_meta, post_meta = item.pre.metadata, item.post.metadata if item.post else None
+    if pre_meta is not None and post_meta is not None:
+        if pre_meta.atime_ns != post_meta.atime_ns:
+            checks.append(tr(
+                "Note: the access time changed while reading. This is done by the operating "
+                "system and does not change the content."
+            ))  # fmt: skip
+        if pre_meta.mtime_ns != post_meta.mtime_ns:
+            checks.append(tr(
+                "Warning: the modified time changed between the readings: something wrote "
+                "to the file while it was being handled."
+            ))  # fmt: skip
+    return checks
 
 
 def describe_item(item: EvidenceItemOutcome) -> str:
-    """Detail text for one evidence item."""
+    """Detail text: verdict, hash checks, meaning, then every reading."""
     lines = [
         tr("Source: {path}", path=item.source_path),
-        tr("Result: {result}", result=f"{status_style(item.status.value).label} ({item.reason})"),
+        tr("Result: {result}", result=status_style(item.status.value).label),
         "",
     ]
-    lines += _observation_lines(tr("Before"), item.pre)
+    lines += section(tr("Summary"), [evidence_summary(item.status.value)])
+    lines += section(tr("Hash checks"), _hash_checks(item))
+    lines += section(tr("What it means"), [evidence_meaning(item.status.value)])
+    readings = _observation_lines(tr("Before"), item.pre)
     if item.copy is not None:
-        lines += ["", *_observation_lines(tr("Working copy"), item.copy)]
-    lines += ["", *_observation_lines(tr("After"), item.post)]
-    return "\n".join(lines)
+        readings += _observation_lines(tr("Working copy"), item.copy)
+    readings += _observation_lines(tr("After"), item.post)
+    readings.append(tr("Service note: {reason}", reason=item.reason))
+    lines += section(tr("Technical details"), readings)
+    return "\n".join(lines).rstrip()
 
 
 def run_label(run: RunRow) -> str:
@@ -111,6 +157,7 @@ class EvidencePage(Page):
     """Acquire evidence with before/after hashes and re-verify it later."""
 
     title = "Evidence Analysis"
+    clearable = True
     subtitle = "Hash evidence before and after handling; any change is reported, never hidden."
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
@@ -130,7 +177,7 @@ class EvidencePage(Page):
                 Column("status", tr("Result"), "status"),
                 Column("pre", tr("Hash before"), "mono"),
                 Column("post", tr("Hash after"), "mono"),
-                Column("reason", tr("Reason")),
+                Column("reason", tr("Explanation")),
             ]
         )
         self.table = make_table()

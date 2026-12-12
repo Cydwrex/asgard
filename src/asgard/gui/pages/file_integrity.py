@@ -24,6 +24,17 @@ from asgard.core.diff_engine import ChangeItem, ComparisonResult
 from asgard.core.enums import ChangeType, RunStatus
 from asgard.core.progress import CancellationToken, ProgressEvent
 from asgard.gui.context import AppContext
+from asgard.gui.explain import (
+    change_lines,
+    change_meaning,
+    change_summary,
+    entry_type_text,
+    field_name,
+    human_size,
+    mode_text,
+    ns_to_text,
+    section,
+)
 from asgard.gui.i18n import tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel, StatusFilterProxy
 from asgard.gui.pages.base import Page, make_table
@@ -56,8 +67,8 @@ def change_rows(result: ComparisonResult) -> list[dict[str, Any]]:
             "change_type": i.change_type.value,
             "old_size": _size(i, "old"),
             "new_size": _size(i, "new"),
-            "fields": ", ".join(i.changed_field_names) or "–",
-            "reason": i.reason,
+            "fields": ", ".join(field_name(n) for n in i.changed_field_names) or "–",
+            "explanation": change_summary(i),
             "item": i,
         }
         for i in result.items
@@ -65,7 +76,7 @@ def change_rows(result: ComparisonResult) -> list[dict[str, Any]]:
 
 
 def describe_item(item: ChangeItem, sides: tuple[str, str] | None = None) -> str:
-    """Multi-line detail text for the side panel.
+    """Detail text for the side panel: summary, what changed, meaning, technical record.
 
     ``sides`` names the old and new side (default: Baseline / Current).
     """
@@ -73,47 +84,58 @@ def describe_item(item: ChangeItem, sides: tuple[str, str] | None = None) -> str
     lines = [
         tr("Path: {path}", path=item.rel_path),
         tr("Result: {result}", result=badge_text(item.change_type.value)),
+        "",
     ]
-    if item.reason:
-        lines.append(tr("Reason: {reason}", reason=item.reason))
+    lines += section(tr("Summary"), [change_summary(item)])
+    lines += section(tr("What changed"), ["• " + line for line in change_lines(item)])
+    lines += section(tr("What it means"), [change_meaning(item)])
+    if item.skipped_fields:
+        lines += section(
+            tr("Not compared"),
+            [
+                tr(
+                    "{fields}: not available on one side (for example a scan made on "
+                    "another operating system), so not compared.",
+                    fields=", ".join(field_name(f) for f in item.skipped_fields),
+                )
+            ],
+        )
+    technical: list[str] = []
     for label, record in ((old_side, item.old), (new_side, item.new)):
-        lines.append("")
         if record is None:
-            lines.append(tr("{side}: not present", side=label))
+            technical += [tr("{side}: not present", side=label), ""]
             continue
-        lines.append(
+        technical.append(
             tr(
                 "{side}: {kind}, read status {status}",
                 side=label,
-                kind=record.entry_type.value,
-                status=record.read_status.value,
+                kind=entry_type_text(record.entry_type.value),
+                status=status_style(record.read_status.value).label,
             )
         )
         if record.metadata is not None:
-            lines.append("  " + tr("size: {size}", size=record.metadata.size))
+            meta = record.metadata
+            technical.append("  " + tr("size: {size}", size=human_size(meta.size)))
+            technical.append("  " + tr("modified: {time}", time=ns_to_text(meta.mtime_ns)))
+            if meta.mode is not None:
+                technical.append("  " + tr("permissions: {value}", value=mode_text(meta.mode)))
         for algo, digest in record.hashes.items():
-            lines.append(f"  {algo.value}: {digest}")
+            technical.append(f"  {algo.value}: {digest}")
         if record.error_code:
-            lines.append(
+            technical.append(
                 "  " + tr("error: {code} {message}", code=record.error_code,
                           message=record.error_message or "")
             )  # fmt: skip
-    if item.changes:
-        lines += ["", tr("Differences:")]
-        lines += [f"  {c.name}: {c.old!r} -> {c.new!r}" for c in item.changes]
-    if item.skipped_fields:
-        lines += [
-            "",
-            tr("Not compared (unsupported on one side): {fields}",
-               fields=", ".join(item.skipped_fields)),
-        ]  # fmt: skip
-    return "\n".join(lines)
+        technical.append("")
+    lines += section(tr("Technical details"), technical)
+    return "\n".join(lines).rstrip()
 
 
 class FileIntegrityPage(Page):
     """Module A user interface."""
 
     title = "File Integrity"
+    clearable = True
     subtitle = (
         "Record a baseline of a folder, then compare it later to find added, modified, "
         "deleted and metadata-changed files. Files are only read, never modified."
@@ -204,7 +226,7 @@ class FileIntegrityPage(Page):
                 Column("old_size", tr("Size before"), "number"),
                 Column("new_size", tr("Size after"), "number"),
                 Column("fields", tr("Changed")),
-                Column("reason", tr("Note")),
+                Column("explanation", tr("Explanation")),
             ]
         )
         self.proxy.setSourceModel(self.model)
@@ -250,6 +272,13 @@ class FileIntegrityPage(Page):
     def _set_busy(self, busy: bool) -> None:
         self.create_button.setEnabled(not busy)
         self.compare_button.setEnabled(not busy and self.baseline_combo.count() > 0)
+
+    def clear_results(self) -> None:
+        """Also reset the filter counters."""
+        super().clear_results()
+        for change, button in self.filter_buttons.items():
+            button.setText(badge_text(change.value))
+        self.run_label.clear()
 
     def _apply_filter(self) -> None:
         allowed = {c.value for c, b in self.filter_buttons.items() if b.isChecked()}
