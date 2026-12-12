@@ -33,11 +33,14 @@ def hash_stream(
     chunk_size: int = CHUNK_SIZE,
     cancel: CancellationToken | None = None,
     on_bytes: Callable[[int], None] | None = None,
+    on_first_chunk: Callable[[bytes], None] | None = None,
 ) -> tuple[dict[HashAlgorithm, str], int]:
     """Hash everything readable from ``stream``.
 
     Returns the hex digests per algorithm and the number of bytes read.
     ``on_bytes`` is called with the size of each chunk (for progress bars).
+    ``on_first_chunk`` receives the first chunk (for content-type sniffing
+    without a second read); it is not called for empty streams.
     """
     algos = normalise_algorithms(algorithms)
     hashers = {algo: hashlib.new(algo.value) for algo in algos}
@@ -48,6 +51,8 @@ def hash_stream(
         chunk = stream.read(chunk_size)
         if not chunk:
             break
+        if total == 0 and on_first_chunk is not None:
+            on_first_chunk(chunk)
         for hasher in hashers.values():
             hasher.update(chunk)
         total += len(chunk)

@@ -9,7 +9,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from asgard.core.canonical import canonical_json, sha256_hex
-from asgard.core.enums import EntryType, HashAlgorithm, ReadStatus, RunStatus, RunType
+from asgard.core.diff_engine import ChangeItem
+from asgard.core.enums import (
+    ChangeType,
+    EntryType,
+    HashAlgorithm,
+    ReadStatus,
+    RunStatus,
+    RunType,
+)
 from asgard.core.errors import IntegrityViolationError
 from asgard.core.models import FileMetadata, FileRecord
 from asgard.core.session import AnalysisSession
@@ -33,6 +41,7 @@ class RunRow:
     result_digest: str | None
     sealed_at: str | None
     summary: dict[str, Any] | None
+    parameters: dict[str, Any]
 
     @property
     def sealed(self) -> bool:
@@ -163,6 +172,7 @@ class RunRepository:
             result_digest=r["result_digest"],
             sealed_at=r["sealed_at"],
             summary=json.loads(r["summary_json"]) if r["summary_json"] else None,
+            parameters=json.loads(r["parameters_json"]),
         )
 
 
@@ -188,6 +198,7 @@ def _record_values(run_id: str, rec: FileRecord) -> dict[str, Any]:
         "readonly": None if m is None or m.readonly is None else int(m.readonly),
         "unsupported": canonical_json(list(m.unsupported)) if m else None,
         "symlink_target": rec.symlink_target,
+        "mime_type": rec.mime_type,
         "error_code": rec.error_code,
         "error_message": rec.error_message,
     }
@@ -268,6 +279,129 @@ class FileRecordRepository:
             metadata=metadata,
             hashes=hashes,
             symlink_target=r["symlink_target"],
+            mime_type=r["mime_type"],
             error_code=r["error_code"],
             error_message=r["error_message"],
         )
+
+
+def _ids_for_run(conn: sqlite3.Connection, run_id: str) -> dict[str, int]:
+    rows = conn.execute("SELECT id, rel_path FROM file_records WHERE run_id = ?", (run_id,))
+    return {r["rel_path"]: int(r["id"]) for r in rows}
+
+
+@dataclass(frozen=True, slots=True)
+class BaselineRow:
+    """A row of ``baselines`` joined with its run."""
+
+    id: int
+    run_id: str
+    name: str
+    root_path: str
+    algorithm: str
+    file_count: int
+    manifest_digest: str
+    created_at: str
+    run_status: RunStatus
+    sealed: bool
+
+
+class BaselineRepository:
+    """Named baselines (one per BASELINE run)."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add(
+        self,
+        run_id: str,
+        name: str,
+        root_path: str,
+        algorithms: Iterable[HashAlgorithm],
+        file_count: int,
+        manifest_digest: str,
+    ) -> int:
+        """Insert the baseline row (before the run is sealed)."""
+        with self._db.transaction() as tx:
+            return insert_hashed(tx, "baselines", {
+                "run_id": run_id, "name": name, "root_path": root_path,
+                "algorithm": ",".join(a.value for a in algorithms), "file_count": file_count,
+                "manifest_digest": manifest_digest, "created_at": utc_now_iso(),
+            })  # fmt: skip
+
+    def list(self) -> list[BaselineRow]:
+        """All baselines, newest first."""
+        rows = self._db.conn.execute(
+            "SELECT b.*, r.status AS run_status, r.sealed_at FROM baselines b"
+            " JOIN analysis_runs r ON r.id = b.run_id ORDER BY b.created_at DESC, b.id DESC"
+        ).fetchall()
+        return [self._to_row(r) for r in rows]
+
+    def get_by_run(self, run_id: str) -> BaselineRow | None:
+        """Baseline of a run, if any."""
+        r = self._db.conn.execute(
+            "SELECT b.*, r.status AS run_status, r.sealed_at FROM baselines b"
+            " JOIN analysis_runs r ON r.id = b.run_id WHERE b.run_id = ?",
+            (run_id,),
+        ).fetchone()
+        return None if r is None else self._to_row(r)
+
+    @staticmethod
+    def _to_row(r: sqlite3.Row) -> BaselineRow:
+        return BaselineRow(
+            id=int(r["id"]), run_id=r["run_id"], name=r["name"], root_path=r["root_path"],
+            algorithm=r["algorithm"], file_count=int(r["file_count"]),
+            manifest_digest=r["manifest_digest"], created_at=r["created_at"],
+            run_status=RunStatus(r["run_status"]), sealed=r["sealed_at"] is not None,
+        )  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class StoredChange:
+    """A row of ``change_items``."""
+
+    rel_path: str
+    change_type: ChangeType
+    old_record_id: int | None
+    new_record_id: int | None
+    details: dict[str, Any]
+
+
+class ChangeItemRepository:
+    """Comparison results of an INTEGRITY_COMPARE or VERSION_COMPARE run."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add_many(self, run_id: str, baseline_run_id: str, items: Iterable[ChangeItem]) -> int:
+        """Store change items, linking them to the file records of both runs."""
+        with self._db.transaction() as tx:
+            old_ids = _ids_for_run(tx, baseline_run_id)
+            new_ids = _ids_for_run(tx, run_id)
+            count = 0
+            for item in items:
+                insert_hashed(tx, "change_items", {
+                    "run_id": run_id, "rel_path": item.rel_path,
+                    "change_type": item.change_type.value,
+                    "old_record_id": old_ids.get(item.rel_path) if item.old else None,
+                    "new_record_id": new_ids.get(item.rel_path) if item.new else None,
+                    "changed_fields_json": canonical_json(item.to_json()),
+                })  # fmt: skip
+                count += 1
+        return count
+
+    def list_for_run(self, run_id: str) -> list[StoredChange]:
+        """Change items of a run ordered by path."""
+        rows = self._db.conn.execute(
+            "SELECT * FROM change_items WHERE run_id = ? ORDER BY rel_path", (run_id,)
+        ).fetchall()
+        return [
+            StoredChange(
+                r["rel_path"],
+                ChangeType(r["change_type"]),
+                r["old_record_id"],
+                r["new_record_id"],
+                json.loads(r["changed_fields_json"]),
+            )
+            for r in rows
+        ]

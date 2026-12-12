@@ -84,3 +84,40 @@ def verify_database(
              "rows_checked": rows_checked, "findings": len(findings)},
         )  # fmt: skip
     return report
+
+
+def verify_run(db: Database, run_id: str) -> list[Finding]:
+    """Check one run before its results are reused (for example as a baseline).
+
+    The run must be sealed, its result digest must still match its rows, the
+    digest must equal the one in its ``RUN_SEALED`` audit entry, and every
+    row hash of its file records must be intact.
+    """
+    run = db.conn.execute(
+        "SELECT sealed_at, result_digest FROM analysis_runs WHERE id = ?", (run_id,)
+    ).fetchone()
+    if run is None:
+        return [Finding("missing", f"run {run_id}", "run does not exist")]
+    if run["sealed_at"] is None:
+        return [Finding("unsealed", f"run {run_id}", "run is not sealed")]
+    findings: list[Finding] = []
+    for row in db.conn.execute("SELECT * FROM file_records WHERE run_id = ?", (run_id,)):
+        if compute_row_hash("file_records", row) != row["row_hash"]:
+            findings.append(
+                Finding("row_hash", f"file_records#{row['id']}", "content does not match row_hash")
+            )
+    digest, _ = compute_result_digest(db.conn, run_id)
+    if digest != run["result_digest"]:
+        findings.append(Finding("result_digest", f"run {run_id}", "rows changed after sealing"))
+    sealed_events = [
+        e.payload.get("result_digest")
+        for e in AuditLog(db).entries(run_id)
+        if e.event_type == AuditEvent.RUN_SEALED
+    ]
+    if sealed_events != [run["result_digest"]]:
+        findings.append(
+            Finding(
+                "seal_event", f"run {run_id}", "digest differs from the RUN_SEALED audit entry"
+            )
+        )
+    return findings

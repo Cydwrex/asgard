@@ -15,7 +15,7 @@ class FileAccessError(AsgardError):
     """
 
     def __init__(self, path: str, code: str, message: str) -> None:
-        super().__init__(f"{path}: {message}")
+        super().__init__(f"{path}: [{code}] {message}")
         self.path = path
         self.code = code
         self.message = message
@@ -40,3 +40,11 @@ class IntegrityViolationError(AsgardError):
 
 class OperationCancelledError(AsgardError):
     """The user cancelled a long-running operation."""
+
+
+class RunFailedError(AsgardError):
+    """An analysis run failed; it was recorded as FAILED and sealed under ``run_id``."""
+
+    def __init__(self, run_id: str, message: str) -> None:
+        super().__init__(f"run {run_id} failed: {message}")
+        self.run_id = run_id

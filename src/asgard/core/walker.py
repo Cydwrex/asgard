@@ -20,7 +20,7 @@ import errno
 import fnmatch
 import os
 import stat
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from asgard.core.enums import EntryType, HashAlgorithm, ReadStatus, SymlinkPolicy
@@ -46,6 +46,9 @@ class ScanOptions:
     symlink_policy: SymlinkPolicy = SymlinkPolicy.RECORD
     exclude_patterns: tuple[str, ...] = ()
     hash_files: bool = True
+    # Called with (first chunk of content, file name); returns a MIME type or None.
+    # Injected by the metadata module so the core stays free of third-party code.
+    mime_detector: Callable[[bytes, str], str | None] | None = None
 
     def normalised(self) -> ScanOptions:
         """Return a copy with deduplicated, ordered algorithms."""
@@ -254,10 +257,15 @@ class TreeScanner:
         def count(n: int) -> None:
             self._c.bytes_hashed += n
 
+        head: list[bytes] = []
         try:
             with self._adapter.open_readonly(full) as stream:
                 digests, size_read = hash_stream(
-                    stream, self._options.algorithms, cancel=self._cancel, on_bytes=count
+                    stream,
+                    self._options.algorithms,
+                    cancel=self._cancel,
+                    on_bytes=count,
+                    on_first_chunk=head.append,
                 )
             after = os.lstat(full)
         except OSError as exc:
@@ -279,7 +287,23 @@ class TreeScanner:
                     f"(size {before.st_size} -> {after.st_size}, read {size_read} bytes)"
                 ),
             )
-        return FileRecord(rel, EntryType.FILE, ReadStatus.OK, metadata, hashes=digests)
+        return FileRecord(
+            rel,
+            EntryType.FILE,
+            ReadStatus.OK,
+            metadata,
+            hashes=digests,
+            mime_type=self._detect_mime(head[0] if head else b"", os.path.basename(full)),
+        )
+
+    def _detect_mime(self, head: bytes, name: str) -> str | None:
+        detector = self._options.mime_detector
+        if detector is None:
+            return None
+        try:
+            return detector(head, name)
+        except Exception:  # a sniffing bug must never turn a good hash into a failure
+            return None
 
     @staticmethod
     def _error_record(

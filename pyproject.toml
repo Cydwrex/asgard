@@ -15,10 +15,11 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "License :: OSI Approved :: MIT License",
 ]
-# Phase 2 (core + storage) needs only the standard library plus platformdirs.
+# Libraries are added in the phase that first uses them.
 # GUI / PE / signature / report libraries are added in the phases that use them.
 dependencies = [
     "platformdirs>=4.14",
+    "puremagic>=2.3",
 ]
 
 [project.optional-dependencies]
@@ -60,7 +61,7 @@ mypy_path = "src"
 packages = ["asgard"]
 
 [[tool.mypy.overrides]]
-module = ["win32security", "pywintypes"]
+module = ["win32security", "pywintypes", "puremagic"]
 ignore_missing_imports = true
 
 [tool.importlinter]
@@ -73,13 +74,26 @@ type = "layers"
 # The PlatformAdapter protocol lives in core (core/ports.py); the Windows/Linux
 # implementations in asgard.platform depend on core, never the other way round.
 layers = [
+    "asgard.services",
+    "asgard.modules",
     "asgard.storage | asgard.platform",
     "asgard.core",
 ]
 
 [[tool.importlinter.contracts]]
+name = "Analysis modules are independent of each other"
+type = "independence"
+modules = ["asgard.modules.integrity", "asgard.modules.metadata"]
+
+[[tool.importlinter.contracts]]
+name = "Analysis modules never touch the database"
+type = "forbidden"
+source_modules = ["asgard.modules"]
+forbidden_modules = ["asgard.storage", "asgard.services"]
+
+[[tool.importlinter.contracts]]
 name = "Core and platform never import Qt"
 type = "forbidden"
-source_modules = ["asgard.core", "asgard.platform", "asgard.storage"]
+source_modules = ["asgard.core", "asgard.platform", "asgard.storage", "asgard.modules", "asgard.services"]
 forbidden_modules = ["PySide6"]
 allow_indirect_imports = true
