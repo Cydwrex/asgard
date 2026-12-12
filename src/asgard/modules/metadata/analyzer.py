@@ -22,7 +22,7 @@ from asgard.core.timeutil import ns_to_iso
 from asgard.core.walker import ScanOptions, TreeScanner
 from asgard.modules.metadata.mime import MimeResult, sniff
 
-VERSION_INFO_NOTE = "PE version/vendor information is implemented in phase 6"
+VERSION_INFO_NOTE = "version information exists only in Windows program files (EXE/DLL)"
 
 
 @dataclass(frozen=True, slots=True)

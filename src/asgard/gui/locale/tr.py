@@ -172,13 +172,11 @@ CATALOG: dict[str, str] = {
     "Cancelled; partial run recorded. {counts}.": (
         "İptal edildi; yarım kalan analiz kaydedildi. {counts}."
     ),
-    "size: {size} bytes": "boyut: {size} bayt",
     "Working copy": "Çalışma kopyası",
     "Source": "Kaynak",
     "Result": "Sonuç",
     "Hash before": "Önceki özet",
     "Hash after": "Sonraki özet",
-    "Reason": "Gerekçe",
     "Hash mismatch found: {counts}.": "Özet uyuşmazlığı bulundu: {counts}.",
     "Not every item could be verified: {counts}.": ("Her öğe doğrulanamadı: {counts}."),
     "All items verified: {counts}.": "Tüm öğeler doğrulandı: {counts}.",
@@ -191,10 +189,6 @@ CATALOG: dict[str, str] = {
     "Current": "Güncel",
     "Reason: {reason}": "Gerekçe: {reason}",
     "{side}: {kind}, read status {status}": "{side}: {kind}, okuma durumu {status}",
-    "Differences:": "Farklar:",
-    "Not compared (unsupported on one side): {fields}": (
-        "Karşılaştırılmadı (bir tarafta desteklenmiyor): {fields}"
-    ),
     "Create baseline": "Referans oluştur",
     "Folder or file to record": "Kaydedilecek klasör veya dosya",
     "e.g. before-update": "ör. güncelleme-öncesi",
@@ -236,7 +230,6 @@ CATALOG: dict[str, str] = {
     "Size before": "Önceki boyut",
     "Size after": "Sonraki boyut",
     "Changed": "Değişen",
-    "Note": "Not",
     "Baseline saved, but {count} entries could not be read. They are stored as errors and "
     "will be reported as such when comparing.": (
         "Referans kaydedildi ancak {count} öğe okunamadı. Bunlar hata olarak saklandı ve "
@@ -311,23 +304,16 @@ CATALOG: dict[str, str] = {
     "Name: {value}": "Ad: {value}",
     "Extension: {value}": "Uzantı: {value}",
     "Read status: {value}": "Okuma durumu: {value}",
-    "Size: {value} bytes": "Boyut: {value} bayt",
     "MIME type: {value} (detected by {source})": "MIME türü: {value} (tespit eden: {source})",
-    "Timestamps (UTC):": "Zaman damgaları (UTC):",
-    "Permissions: {value}": "İzinler: {value}",
     "Owner: {value}": "Sahip: {value}",
     "Group: {value}": "Grup: {value}",
     "Read-only: {value}": "Salt okunur: {value}",
     "yes": "evet",
     "no": "hayır",
     "Symlink target: {value}": "Sembolik bağlantı hedefi: {value}",
-    "Version information (PE):": "Sürüm bilgisi (PE):",
-    "Not available on this platform: {fields}": "Bu platformda kullanılamıyor: {fields}",
     "Analyse": "Analiz et",
     "Select a row for full details.": "Tüm ayrıntılar için bir satır seçin.",
     "Analysing metadata": "Üstveri analiz ediliyor",
-    "Hashes:": "Özet değerleri:",
-    "Notes:": "Notlar:",
     "Choose a file or folder first.": "Önce bir dosya veya klasör seçin.",
     "Analysis cancelled; the partial run was recorded.": (
         "Analiz iptal edildi; yarım kalan analiz kaydedildi."
@@ -476,29 +462,14 @@ CATALOG: dict[str, str] = {
         "Dosya ve PE farklarını görmek için bir satır seçin."
     ),
     "Comparing versions": "Sürümler karşılaştırılıyor",
-    "old": "eski",
-    "new": "yeni",
     "Choose both the old and the new version.": "Hem eski hem yeni sürümü seçin.",
     "Comparison cancelled; partial runs recorded.": (
         "Karşılaştırma iptal edildi; yarım kalan analizler kaydedildi."
     ),
     "{count} entries could not be read or parsed.": "{count} öğe okunamadı veya çözümlenemedi.",
-    "PE differences:": "PE farkları:",
-    "Files:": "Dosyalar:",
-    "Signature ({side}): {status} · signer {signer}": (
-        "İmza ({side}): {status} · imzalayan {signer}"
-    ),
     "(unavailable)": "(kullanılamıyor)",
     "PE changes": "PE değişiklikleri",
     "Signature (new)": "İmza (yeni)",
-    "PE ({side}): {machine}, {subsystem}, {kind}, file version {version}, {sections} "
-    "sections, signature present: {signed}": (
-        "PE ({side}): {machine}, {subsystem}, {kind}, dosya sürümü {version}, {sections} "
-        "bölüm, imza var: {signed}"
-    ),
-    "PE analysis ({side}) failed: {code} {message}": (
-        "PE analizi ({side}) başarısız: {code} {message}"
-    ),
     "Compare two versions of an application: added, removed and modified files, and for "
     "EXE/DLL files the PE structure and version resources.": (
         "Bir uygulamanın iki sürümünü karşılaştırın: eklenen, kaldırılan ve değişen dosyalar; "
@@ -589,4 +560,368 @@ CATALOG: dict[str, str] = {
     "OK": "Tamam",
     "Skipped (link)": "Atlandı (bağlantı)",
     "Skipped (special)": "Atlandı (özel dosya)",
+    # ------------------------------------------------ explanations (0.3.0)
+    "Access time": "Erişim zamanı",
+    "Inode change time": "Inode değişiklik zamanı",
+    "Entry type": "Öğe türü",
+    "Link target": "Bağlantı hedefi",
+    "file": "dosya",
+    "folder": "klasör",
+    "symbolic link": "sembolik bağlantı",
+    "special file": "özel dosya",
+    "permission denied: the account running Asgard may not read it": (
+        "erişim reddedildi: Asgard'ı çalıştıran hesabın okuma izni yok"
+    ),
+    "operation not permitted by the operating system": "işletim sistemi bu işleme izin vermedi",
+    "the file disappeared while the scan was running": "dosya tarama sırasında ortadan kalktı",
+    "the file is locked by another program": "dosya başka bir program tarafından kilitli",
+    "input/output error: the disk or network share may be failing": (
+        "giriş/çıkış hatası: disk veya ağ paylaşımı arızalı olabilir"
+    ),
+    "too many levels of symbolic links": "çok fazla iç içe sembolik bağlantı",
+    "the path is too long": "yol çok uzun",
+    "the file changed while it was being read": "dosya okunurken değişti",
+    "special file (device, pipe or socket); not read on purpose": (
+        "özel dosya (aygıt, boru veya soket); bilerek okunmadı"
+    ),
+    "symbolic link skipped by the settings": "sembolik bağlantı ayarlar gereği atlandı",
+    "not a Windows program file": "Windows program dosyası değil",
+    "{count} bytes": "{count} bayt",
+    "{sign}{count} bytes": "{sign}{count} bayt",
+    "{seconds} s": "{seconds} sn",
+    "({duration} earlier)": "({duration} önce)",
+    "({duration} later)": "({duration} sonra)",
+    "{days} days {hours} h": "{days} gün {hours} sa",
+    "{hours} h {minutes} min": "{hours} sa {minutes} dk",
+    "{minutes} min {seconds} s": "{minutes} dk {seconds} sn",
+    "Content identical; only details changed: {fields}.": (
+        "İçerik aynı; yalnızca şu bilgiler değişti: {fields}."
+    ),
+    "Something created, copied or extracted it after the baseline. Check whether that"
+    " was expected (an update, an installer, a user). A renamed file shows up as one "
+    "missing and one new file with the same hash.": (
+        "Referanstan sonra bir şey bu öğeyi oluşturdu, kopyaladı veya arşivden çıkardı. "
+        "Bunun beklenip beklenmediğini kontrol edin (güncelleme, kurulum programı, bir "
+        "kullanıcı). Adı değiştirilen bir dosya, aynı özet değerine sahip bir eksik ve "
+        "bir yeni dosya olarak görünür."
+    ),
+    "It was deleted, moved or renamed after the baseline. If a new file with the same"
+    " hash appears in the list, it was most likely renamed or moved.": (
+        "Referanstan sonra silindi, taşındı veya adı değiştirildi. Listede aynı özet "
+        "değerine sahip yeni bir dosya varsa büyük olasılıkla adı değiştirilmiş ya da "
+        "taşınmıştır."
+    ),
+    "The bytes are not the same as when the baseline was recorded. Even a one-"
+    "character edit gives a completely different hash, so the hash alone does not say"
+    " how much changed. Compare the size and the modified time to see when it "
+    "happened, and check whether this file was supposed to change.": (
+        "Dosyanın baytları referans kaydedildiği andakiyle aynı değil. Tek bir "
+        "karakterlik değişiklik bile bambaşka bir özet değeri üretir; bu yüzden özet tek "
+        "başına ne kadar değiştiğini söylemez. Ne zaman olduğunu görmek için boyutu ve "
+        "değiştirilme zamanını karşılaştırın ve bu dosyanın değişmesinin beklenip "
+        "beklenmediğini kontrol edin."
+    ),
+    "The data itself is unchanged (same hash). Only file-system details differ. "
+    "Typical causes: the file was opened and saved without edits, copied, extracted "
+    "from an archive, or its permissions or owner were changed.": (
+        "Verinin kendisi değişmedi (özet aynı). Yalnızca dosya sistemi bilgileri farklı. "
+        "Olağan nedenler: dosya açılıp değişiklik yapılmadan kaydedildi, kopyalandı, "
+        "arşivden çıkarıldı ya da izinleri veya sahibi değiştirildi."
+    ),
+    "Nothing to do: this entry is exactly as recorded.": (
+        "Yapılacak bir şey yok: bu öğe tam olarak kaydedildiği gibi."
+    ),
+    "Asgard could not read it, so it cannot say whether it changed. Such entries are "
+    "never counted as unchanged. Fix the cause (permissions, a locked file, an "
+    "unavailable drive) and compare again.": (
+        "Asgard bu öğeyi okuyamadı, bu yüzden değişip değişmediğini söyleyemez. Böyle "
+        "öğeler asla değişmemiş sayılmaz. Nedeni giderin (izinler, kilitli dosya, "
+        "erişilemeyen sürücü) ve yeniden karşılaştırın."
+    ),
+    "Target processor": "Hedef işlemci",
+    "Subsystem (window or console program)": "Alt sistem (pencereli veya konsol programı)",
+    "Library (DLL)": "Kütüphane (DLL)",
+    "Build time stamp": "Derleme zaman damgası",
+    "Has a digital signature": "Dijital imzası var",
+    "Exported functions": "Dışa açılan fonksiyonlar",
+    "The file is signed, unchanged since signing, and the certificate chains to a "
+    "trusted Microsoft root. This tells you who published it, not that it is safe.": (
+        "Dosya imzalı, imzalandığından beri değişmemiş ve sertifika güvenilen bir "
+        "Microsoft köküne bağlanıyor. Bu, dosyanın güvenli olduğunu değil, kimin "
+        "yayımladığını gösterir."
+    ),
+    "There is no embedded signature. That is normal for many programs and for Windows"
+    " system files that are signed through catalogs. The publisher cannot be "
+    "confirmed.": (
+        "Gömülü imza yok. Bu, birçok program ve katalogla imzalanan Windows sistem "
+        "dosyaları için normaldir. Yayımcı doğrulanamaz."
+    ),
+    "The file was changed after it was signed: its content no longer matches the "
+    "signature. Do not trust where this file came from.": (
+        "Dosya imzalandıktan sonra değiştirilmiş: içeriği artık imzayla uyuşmuyor. "
+        "Dosyanın kaynağına güvenmeyin."
+    ),
+    "The signature itself is intact, but the certificate does not lead to a trusted "
+    "root, or it had expired when the file was signed without a time stamp.": (
+        "İmzanın kendisi sağlam, ancak sertifika güvenilen bir köke bağlanmıyor ya da "
+        "dosya zaman damgası olmadan imzalandığında sertifikanın süresi dolmuştu."
+    ),
+    "The signature data is damaged or malformed and could not be checked.": (
+        "İmza verisi bozuk veya hatalı biçimde; denetlenemedi."
+    ),
+    "The signature uses a feature Asgard does not check yet. The result is unknown, not valid.": (
+        "İmza, Asgard'ın henüz denetlemediği bir özellik kullanıyor. Sonuç geçerli değil,"
+        " bilinmiyor."
+    ),
+    "This is not a Windows program file (EXE/DLL), so it cannot carry an Authenticode"
+    " signature.": (
+        "Bu bir Windows program dosyası (EXE/DLL) değil, bu yüzden Authenticode imzası taşıyamaz."
+    ),
+    "The file could not be read or checked.": "Dosya okunamadı veya denetlenemedi.",
+    "At least one rule matched. Read the rule's description and the matched strings "
+    "below to judge it: a match is a hint worth checking, not proof of malware.": (
+        "En az bir kural eşleşti. Değerlendirmek için aşağıdaki kural açıklamasını ve "
+        "eşleşen dizeleri okuyun: eşleşme incelenmeye değer bir ipucudur, zararlı yazılım"
+        " kanıtı değildir."
+    ),
+    "None of the selected rules matched. This only means these rules found nothing; "
+    "it does not prove the file is harmless.": (
+        "Seçilen kuralların hiçbiri eşleşmedi. Bu yalnızca bu kuralların bir şey "
+        "bulmadığı anlamına gelir; dosyanın zararsız olduğunu kanıtlamaz."
+    ),
+    "The file was not scanned (too large, a link or a special file), so nothing is "
+    "known about it.": (
+        "Dosya taranmadı (çok büyük, bağlantı veya özel dosya); bu yüzden hakkında bir "
+        "şey bilinmiyor."
+    ),
+    "The file could not be read or the rules timed out on it.": (
+        "Dosya okunamadı veya kurallar bu dosyada zaman aşımına uğradı."
+    ),
+    "The hashes taken before and after handling are identical (and the working copy, "
+    "if made, matches too): the evidence was not changed while Asgard read it.": (
+        "İşlemden önce ve sonra alınan özet değerleri aynı (çalışma kopyası yapıldıysa o "
+        "da uyuşuyor): delil, Asgard okurken değişmedi."
+    ),
+    "A hash taken after handling, or the copy's hash, differs from the hash taken "
+    "before. The evidence or the copy is not identical: record this and find out why "
+    "before relying on the file.": (
+        "İşlemden sonra alınan özet veya kopyanın özeti, önceki özetten farklı. Delil ya "
+        "da kopya aynı değil: dosyaya güvenmeden önce bunu kayda geçirin ve nedenini "
+        "araştırın."
+    ),
+    "One of the hash readings failed, so integrity could not be confirmed either way."
+    " See the error under the reading that failed.": (
+        "Özet okumalarından biri başarısız oldu, bu yüzden bütünlük ne doğrulanabildi ne "
+        "de çürütülebildi. Başarısız okumanın altındaki hataya bakın."
+    ),
+    "modified: last time the content was written": "değiştirilme: içeriğin son yazıldığı an",
+    "accessed: last read (often not updated by the system; unreliable)": (
+        "erişim: son okunma (sistem çoğu zaman güncellemez; güvenilir değil)"
+    ),
+    "changed: last change of content or details such as permissions (Linux)": (
+        "değişiklik: içeriğin veya izin gibi bilgilerin son değiştiği an (Linux)"
+    ),
+    "created: when the file was created on this file system": (
+        "oluşturulma: dosyanın bu dosya sisteminde oluşturulduğu an"
+    ),
+    "The content looks like {mime}, which does not fit the extension '{extension}'. "
+    "The file may have been renamed to hide what it is.": (
+        "İçerik {mime} türünde görünüyor ve bu '{extension}' uzantısıyla uyuşmuyor. "
+        "Dosyanın ne olduğunu gizlemek için adı değiştirilmiş olabilir."
+    ),
+    "{perm}: owner may {owner}; group may {group}; everyone else may {other}.": (
+        "{perm}: sahip {owner}; grup {group}; diğer herkes {other} yetkisine sahip."
+    ),
+    "Content ({algorithm})": "İçerik ({algorithm})",
+    "It could not be read {side}: {cause}.": "Okunamadı ({side}): {cause}.",
+    "The two scans used different hash algorithms, so the contents cannot be "
+    "compared. Scan again with the same algorithm as the baseline.": (
+        "İki tarama farklı özet algoritmaları kullanmış, bu yüzden içerikler "
+        "karşılaştırılamıyor. Referansla aynı algoritmayla yeniden tarayın."
+    ),
+    "The folder's contents could not be listed: {cause}.": (
+        "Klasörün içeriği listelenemedi: {cause}."
+    ),
+    "Its parent folder {folder} could not be listed in one of the scans, so whether "
+    "it exists there is unknown.": (
+        "Üst klasörü {folder} taramalardan birinde listelenemedi, bu yüzden orada var "
+        "olup olmadığı bilinmiyor."
+    ),
+    "New {kind}: it was not in the baseline.": "Yeni {kind}: referansta yoktu.",
+    "Missing {kind}: it was in the baseline but is gone now.": (
+        "Eksik {kind}: referansta vardı, şimdi yok."
+    ),
+    "Identical: content and compared details match the baseline.": (
+        "Aynı: içerik ve karşılaştırılan bilgiler referansla uyuşuyor."
+    ),
+    "Type changed: was a {old}, now a {new}.": "Tür değişti: önce {old} idi, şimdi {new}.",
+    "Content changed (same size, different bytes).": (
+        "İçerik değişti (boyut aynı, baytlar farklı)."
+    ),
+    "Size changed.": "Boyut değişti.",
+    "The link now points to a different target.": "Bağlantı artık başka bir hedefi gösteriyor.",
+    "Version resource {key}: {old} → {new}": "Sürüm kaynağı {key}: {old} → {new}",
+    "Section {name} has different content: {old} → {new}": (
+        "{name} bölümünün içeriği farklı: {old} → {new}"
+    ),
+    "Library {dll}: {changes}.": "{dll} kütüphanesi: {changes}.",
+    "Exported functions: {changes}.": "Dışa açılan fonksiyonlar: {changes}.",
+    "unknown error": "bilinmeyen hata",
+    "in both scans": "her iki taramada",
+    "Content changed and the size changed by {delta}.": "İçerik değişti ve boyut {delta} değişti.",
+    "Section {name} was added.": "{name} bölümü eklendi.",
+    "Section {name} was removed.": "{name} bölümü kaldırıldı.",
+    "Now uses the library {dll}.": "Artık {dll} kütüphanesini kullanıyor.",
+    "No longer uses the library {dll}.": "Artık {dll} kütüphanesini kullanmıyor.",
+    "A new build: the build time stamp or the version resource changed.": (
+        "Yeni bir derleme: derleme zaman damgası veya sürüm kaynağı değişmiş."
+    ),
+    "Changed sections mean the program code or data differ (.text is usually code, "
+    ".rdata/.data data, .rsrc icons and version information).": (
+        "Değişen bölümler program kodunun veya verisinin farklı olduğunu gösterir (.text "
+        "genellikle kod, .rdata/.data veri, .rsrc simgeler ve sürüm bilgisidir)."
+    ),
+    "The program now uses or offers different functions.": (
+        "Program artık farklı fonksiyonlar kullanıyor veya sunuyor."
+    ),
+    "The signature appeared or disappeared between versions. A program that lost its "
+    "signature deserves a closer look.": (
+        "İmza sürümler arasında eklenmiş veya kaybolmuş. İmzasını kaybeden bir program "
+        "daha yakından incelenmeyi hak eder."
+    ),
+    "nothing": "hiçbir şey",
+    "when the baseline was recorded": "referans kaydedilirken",
+    "in the current scan": "güncel taramada",
+    "Size: {size}": "Boyut: {size}",
+    "Modified time: {time}": "Değiştirilme zamanı: {time}",
+    "Size in the baseline: {size}": "Referanstaki boyut: {size}",
+    "Last modified time in the baseline: {time}": "Referanstaki son değiştirilme zamanı: {time}",
+    "no longer calls {names}": "artık {names} çağırmıyor",
+    "now also calls {names}": "artık {names} da çağırıyor",
+    "removed {names}": "kaldırılan: {names}",
+    "added {names}": "eklenen: {names}",
+    "(none)": "(yok)",
+    "read": "okuma",
+    "write": "yazma",
+    "run": "çalıştırma",
+    "Clear results": "Sonuçları temizle",
+    "Empties the result list, details and messages on this page. Recorded analyses "
+    "stay in Analysis History.": (
+        "Bu sayfadaki sonuç listesini, ayrıntıları ve mesajları boşaltır. Kayıtlı "
+        "analizler Analiz Geçmişi'nde kalır."
+    ),
+    "Before and after hashes match: unchanged.": "Önceki ve sonraki özetler uyuşuyor: değişmedi.",
+    "Hashes differ: the file or the copy is not identical.": (
+        "Özetler farklı: dosya veya kopya aynı değil."
+    ),
+    "A reading failed: integrity not confirmed.": "Bir okuma başarısız: bütünlük doğrulanamadı.",
+    "Summary": "Özet",
+    "Hash checks": "Özet denetimleri",
+    "What it means": "Ne anlama gelir",
+    "Service note: {reason}": "Hizmet notu: {reason}",
+    "Technical details": "Teknik ayrıntılar",
+    "after": "sonra",
+    "could not be read: {cause}": "okunamadı: {cause}",
+    "modified: {time}": "değiştirilme: {time}",
+    "accessed: {time}": "erişim: {time}",
+    "working copy": "çalışma kopyası",
+    "identical": "aynı",
+    "DIFFERENT": "FARKLI",
+    "Note: the access time changed while reading. This is done by the operating "
+    "system and does not change the content.": (
+        "Not: okuma sırasında erişim zamanı değişti. Bunu işletim sistemi yapar ve "
+        "içeriği değiştirmez."
+    ),
+    "Warning: the modified time changed between the readings: something wrote to the "
+    "file while it was being handled.": (
+        "Uyarı: okumalar arasında değiştirilme zamanı değişti: dosya işlenirken bir şey ona yazdı."
+    ),
+    "before = {other}: {verdict}": "önce = {other}: {verdict}",
+    "Explanation": "Açıklama",
+    "What changed": "Neler değişti",
+    "Not compared": "Karşılaştırılmayanlar",
+    "{fields}: not available on one side (for example a scan made on another "
+    "operating system), so not compared.": (
+        "{fields}: bir tarafta mevcut değil (örneğin başka bir işletim sisteminde "
+        "yapılmış tarama), bu yüzden karşılaştırılmadı."
+    ),
+    "permissions: {value}": "izinler: {value}",
+    "A {mime} file of {size}.": "{size} boyutunda {mime} dosyası.",
+    "Not fully read: {status}.": "Tam okunamadı: {status}.",
+    "A {kind}.": "Bir {kind}.",
+    "unknown type": "bilinmeyen tür",
+    "Worth noting": "Dikkat çekenler",
+    "Time stamps (UTC)": "Zaman damgaları (UTC)",
+    "Access rights": "Erişim hakları",
+    "Size: {value}": "Boyut: {value}",
+    "Details": "Ayrıntılar",
+    "Not available": "Kullanılamıyor",
+    "The modified time is earlier than the creation time. This is normal for copied "
+    "or extracted files (the copy keeps the old modified time) but can also mean the "
+    "time stamps were altered.": (
+        "Değiştirilme zamanı oluşturulma zamanından önce. Bu, kopyalanan veya arşivden "
+        "çıkarılan dosyalarda normaldir (kopya eski değiştirilme zamanını korur), ancak "
+        "zaman damgalarıyla oynandığını da gösterebilir."
+    ),
+    "Everyone on this computer may change this file.": (
+        "Bu bilgisayardaki herkes bu dosyayı değiştirebilir."
+    ),
+    "The read-only flag is set: programs are asked not to change it.": (
+        "Salt okunur bayrağı açık: programlardan dosyayı değiştirmemeleri istenir."
+    ),
+    "It is a Windows program with version information; see the company and product "
+    "names below to check who made it.": (
+        "Sürüm bilgisi olan bir Windows programı; kimin yaptığını görmek için aşağıdaki "
+        "şirket ve ürün adlarına bakın."
+    ),
+    "Version information (PE)": "Sürüm bilgisi (PE)",
+    "Hashes": "Özet değerleri",
+    "{fields}: not provided by this operating system or file system.": (
+        "{fields}: bu işletim sistemi veya dosya sistemi tarafından sağlanmıyor."
+    ),
+    "Signed and unchanged; publisher confirmed.": "İmzalı ve değişmemiş; yayımcı doğrulandı.",
+    "No signature; publisher unknown.": "İmza yok; yayımcı bilinmiyor.",
+    "Changed after signing!": "İmzadan sonra değiştirilmiş!",
+    "Signed, but the certificate is not trusted.": "İmzalı, ancak sertifikaya güvenilmiyor.",
+    "Signature damaged; cannot be checked.": "İmza bozuk; denetlenemiyor.",
+    "Signature type not supported; result unknown.": "İmza türü desteklenmiyor; sonuç bilinmiyor.",
+    "Not a program file.": "Program dosyası değil.",
+    "Could not be read.": "Okunamadı.",
+    "Who signed it": "Kim imzaladı",
+    "The signer is the publisher named in the certificate; the issuer is the "
+    "certificate authority that vouched for it.": (
+        "İmzalayan, sertifikada adı geçen yayımcıdır; veren ise ona kefil olan sertifika "
+        "otoritesidir."
+    ),
+    "Digital signature": "Dijital imza",
+    "Program structure (PE)": "Program yapısı (PE)",
+    "Program structure differences": "Program yapısı farkları",
+    "{side}: {status} · signer {signer}": "{side}: {status} · imzalayan {signer}",
+    "{side}: {kind} for {machine}, {subsystem}, file version {version}, {sections} "
+    "sections, signature present: {signed}": (
+        "{side}: {machine} için {kind}, {subsystem}, dosya sürümü {version}, {sections} "
+        "bölüm, imza var: {signed}"
+    ),
+    "{side}: the program structure could not be read: {cause}": (
+        "{side}: program yapısı okunamadı: {cause}"
+    ),
+    "What the rule looks for: {value}": "Kuralın aradığı: {value}",
+    "Matched strings (the rule's pattern name, where in the file it was found, and "
+    "how long the match is):": (
+        "Eşleşen dizeler (kuraldaki desen adı, dosyada bulunduğu konum ve eşleşmenin uzunluğu):"
+    ),
+    "Still running (or Asgard was closed while it ran).": (
+        "Hâlâ çalışıyor (veya Asgard çalışırken kapatıldı)."
+    ),
+    "Finished and every entry was read.": "Tamamlandı ve her öğe okundu.",
+    "Finished, but some entries could not be read; they are listed as errors.": (
+        "Tamamlandı, ancak bazı öğeler okunamadı; bunlar hata olarak listelenir."
+    ),
+    "Stopped by the user; the partial result was kept.": (
+        "Kullanıcı tarafından durduruldu; yarım kalan sonuç saklandı."
+    ),
+    "Stopped by an error before it could finish.": "Bitmeden bir hata nedeniyle durdu.",
+    "The record is sealed: its results can no longer be changed.": (
+        "Kayıt mühürlü: sonuçları artık değiştirilemez."
+    ),
 }

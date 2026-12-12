@@ -10,6 +10,15 @@ from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QSplitter, QW
 from asgard.core.progress import CancellationToken
 from asgard.core.walker import ScanOptions
 from asgard.gui.context import AppContext
+from asgard.gui.explain import (
+    entry_type_text,
+    extension_mismatch,
+    human_size,
+    permission_line,
+    section,
+    timestamp_lines,
+    yes_no,
+)
 from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel, StatusFilterProxy
 from asgard.gui.pages.base import Page, make_table
@@ -32,7 +41,8 @@ def report_rows(reports: list[MetadataReport]) -> list[dict[str, Any]]:
         {
             "rel_path": r.rel_path,
             "read_status": r.read_status.value,
-            "entry_type": r.entry_type.value,
+            "entry_type": entry_type_text(r.entry_type.value),
+            "explanation": ("⚠ " if metadata_findings(r) else "") + metadata_summary(r),
             "size": r.size,
             "mime_type": r.mime_type,
             "modified": r.timestamps.get("modified"),
@@ -44,49 +54,92 @@ def report_rows(reports: list[MetadataReport]) -> list[dict[str, Any]]:
     ]
 
 
+def metadata_summary(r: MetadataReport) -> str:
+    """One sentence for the table and the top of the details."""
+    if r.read_status.value != "ok":
+        return tr("Not fully read: {status}.", status=status_style(r.read_status.value).label)
+    kind = entry_type_text(r.entry_type.value)
+    if r.entry_type.value != "file":
+        return tr("A {kind}.", kind=kind)
+    mime = r.mime_type or tr("unknown type")
+    return tr("A {mime} file of {size}.", mime=mime, size=human_size(r.size))
+
+
+def metadata_findings(r: MetadataReport) -> list[str]:
+    """Points worth noticing, each with its reason."""
+    findings: list[str] = []
+    mismatch = extension_mismatch(r.extension, r.mime_type)
+    if mismatch:
+        findings.append(mismatch)
+    created, modified = r.timestamps.get("created"), r.timestamps.get("modified")
+    if created and modified and modified < created:
+        findings.append(tr(
+            "The modified time is earlier than the creation time. This is normal for copied "
+            "or extracted files (the copy keeps the old modified time) but can also mean the "
+            "time stamps were altered."
+        ))  # fmt: skip
+    if r.permissions and r.permissions[-2] == "w":
+        findings.append(tr("Everyone on this computer may change this file."))
+    if r.readonly:
+        findings.append(tr("The read-only flag is set: programs are asked not to change it."))
+    if r.version_info:
+        findings.append(tr(
+            "It is a Windows program with version information; see the company and product "
+            "names below to check who made it."
+        ))  # fmt: skip
+    return findings
+
+
 def describe_report(r: MetadataReport) -> str:
-    """Detail text for one report."""
+    """Detail text: summary, findings, explained values, then raw values."""
     dash = "–"
     read_status = status_style(r.read_status.value).label + (f" ({r.error})" if r.error else "")
-    readonly = dash if r.readonly is None else (tr("yes") if r.readonly else tr("no"))
-    lines = [
-        tr("Name: {value}", value=r.name),
-        tr("Extension: {value}", value=r.extension or dash),
-        tr("Type: {value}", value=r.entry_type.value),
-        tr("Read status: {value}", value=read_status),
-        tr("Size: {value} bytes", value=r.size if r.size is not None else dash),
-        tr("MIME type: {value} (detected by {source})", value=r.mime_type or dash,
-           source=r.mime_source),
-        "",
-        tr("Timestamps (UTC):"),
-    ]  # fmt: skip
-    lines += [f"  {k}: {v or dash}" for k, v in r.timestamps.items()]
-    lines += [
-        "",
-        tr("Permissions: {value}", value=r.permissions or dash),
+    readonly = dash if r.readonly is None else yes_no(r.readonly)
+    lines = [tr("Name: {value}", value=r.name), ""]
+    lines += section(tr("Summary"), [metadata_summary(r)])
+    lines += section(tr("Worth noting"), ["• " + f for f in metadata_findings(r)])
+    lines += section(tr("Time stamps (UTC)"), timestamp_lines(r.timestamps))
+    access = [
+        permission_line(r.permissions),
         tr("Owner: {value}", value=r.owner or dash),
         tr("Group: {value}", value=r.group or dash),
         tr("Read-only: {value}", value=readonly),
     ]
+    lines += section(tr("Access rights"), [line for line in access if line])
+    details = [
+        tr("Extension: {value}", value=r.extension or dash),
+        tr("Type: {value}", value=entry_type_text(r.entry_type.value)),
+        tr("Read status: {value}", value=read_status),
+        tr("Size: {value}", value=human_size(r.size)),
+        tr("MIME type: {value} (detected by {source})", value=r.mime_type or dash,
+           source=r.mime_source),
+    ]  # fmt: skip
     if r.symlink_target:
-        lines.append(tr("Symlink target: {value}", value=r.symlink_target))
+        details.append(tr("Symlink target: {value}", value=r.symlink_target))
+    lines += section(tr("Details"), details)
     if r.version_info:
-        lines += ["", tr("Version information (PE):")]
-        lines += [f"  {k}: {v}" for k, v in sorted(r.version_info.items())]
+        lines += section(
+            tr("Version information (PE)"),
+            [f"  {k}: {v}" for k, v in sorted(r.version_info.items())],
+        )
     if r.hashes:
-        lines += ["", tr("Hashes:")] + [f"  {a.value}: {h}" for a, h in r.hashes.items()]
+        lines += section(tr("Hashes"), [f"  {a.value}: {h}" for a, h in r.hashes.items()])
+    unavailable = []
     if r.unsupported:
-        lines += ["", tr("Not available on this platform: {fields}",
-                         fields=", ".join(r.unsupported))]  # fmt: skip
-    if r.notes:
-        lines += ["", tr("Notes:")] + [f"  {k}: {v}" for k, v in r.notes.items()]
-    return "\n".join(lines)
+        unavailable.append(tr(
+            "{fields}: not provided by this operating system or file system.",
+            fields=", ".join(r.unsupported),
+        ))  # fmt: skip
+    unavailable += [f"  {k}: {v}" for k, v in r.notes.items()]
+    lines += section(tr("Not available"), unavailable)
+    return "\n".join(lines).rstrip()
 
 
 class MetadataPage(Page):
     """Analyse metadata of a file or folder."""
 
     title = "Metadata Analysis"
+    clearable = True
     subtitle = "Inspect size, type, hashes, timestamps, permissions and ownership."
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
@@ -118,6 +171,7 @@ class MetadataPage(Page):
                 Column("modified", tr("Modified (UTC)")),
                 Column("permissions", tr("Permissions"), "mono"),
                 Column("owner", tr("Owner")),
+                Column("explanation", tr("Explanation")),
             ]
         )
         self.proxy = StatusFilterProxy("read_status")

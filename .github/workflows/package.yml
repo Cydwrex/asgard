@@ -54,6 +54,11 @@ jobs:
           packaging\dist\asgard\asgard-cli.exe --version
           packaging\dist\asgard\asgard-cli.exe --self-check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: User guide (PDF, shipped in the package)
+        run: python packaging/build_guide.py packaging/dist/asgard/Asgard-Kullanim-Kilavuzu.pdf
+      - name: User guide as a separate download
+        if: runner.os == 'Linux'
+        run: cp packaging/dist/asgard/Asgard-Kullanim-Kilavuzu.pdf .
       - name: Archive (Linux)
         if: runner.os == 'Linux'
         run: tar -C packaging/dist -czf asgard-linux-x86_64.tar.gz asgard
@@ -66,6 +71,7 @@ jobs:
           path: |
             asgard-linux-x86_64.tar.gz
             asgard-windows-x64.zip
+            Asgard-Kullanim-Kilavuzu.pdf
           if-no-files-found: error
           retention-days: 14
 
@@ -100,7 +106,7 @@ jobs:
       - name: Checksums
         if: steps.version.outputs.exists == 'false'
         working-directory: artifacts
-        run: sha256sum asgard-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: sha256sum asgard-* Asgard-Kullanim-Kilavuzu.pdf > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Create release
         if: steps.version.outputs.exists == 'false'
         env:
@@ -110,8 +116,18 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Asgard $TAG" --notes-file - \
             artifacts/asgard-windows-x64.zip artifacts/asgard-linux-x86_64.tar.gz \
-            artifacts/SHA256SUMS.txt <<'NOTES'
+            artifacts/Asgard-Kullanim-Kilavuzu.pdf artifacts/SHA256SUMS.txt <<'NOTES'
+          **Kullanım kılavuzu (Türkçe):** `Asgard-Kullanim-Kilavuzu.pdf` aşağıda indirilebilir ve
+          paketlerin içinde de bulunur. Çevrimiçi sürümü:
+          https://github.com/Cydwrex/asgard/blob/main/docs/KULLANIM_KILAVUZU.md
+
+          **Windows:** `asgard-windows-x64.zip` dosyasını indirip klasöre çıkarın, `asgard\asgard.exe`
+          dosyasını çalıştırın. SmartScreen uyarısında *Ek bilgi → Yine de çalıştır* seçin.
+
+          ---
+
           Packaged builds of Asgard (education / lab use). No installer: unpack and run.
+          The user guide (Turkish) is `Asgard-Kullanim-Kilavuzu.pdf`.
 
           - **Windows 10/11 (x64):** unzip `asgard-windows-x64.zip`, run `asgard\asgard.exe`.
             The build is not code-signed; if SmartScreen warns, choose *More info -> Run anyway*.

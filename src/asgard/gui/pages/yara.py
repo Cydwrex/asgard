@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QSplitter, QW
 
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.explain import section, yara_meaning
 from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel
 from asgard.gui.pages.base import Page, make_table
@@ -60,8 +61,12 @@ def describe_yara(item: YaraItem) -> str:
         tr("File: {value}", value=item.rel_path),
         tr("Status: {value}", value=status_style(yara_status(item)).label),
     ]
+    lines.append("")
+    lines += section(tr("What it means"), [yara_meaning(yara_status(item))])
     if r.error or r.skipped:
         lines.append(tr("Reason: {reason}", reason=r.error or r.skipped))
+    if r.matches:
+        lines.append("■ " + tr("Matched rules"))
     for m in r.matches:
         lines += [
             "",
@@ -70,7 +75,15 @@ def describe_yara(item: YaraItem) -> str:
         ]
         if m.tags:
             lines.append("  " + tr("Tags: {value}", value=" ".join(m.tags)))
+        if "description" in m.meta:
+            lines.append(
+                "  " + tr("What the rule looks for: {value}", value=m.meta["description"])
+            )
         lines += [f"  {k}: {json.dumps(v, ensure_ascii=False)}" for k, v in sorted(m.meta.items())]
+        if m.strings:
+            lines.append("  " + tr(
+                "Matched strings (the rule's pattern name, where in the file it was found, "
+                "and how long the match is):"))  # fmt: skip
         lines += [
             "  "
             + tr(
@@ -88,6 +101,7 @@ class YaraPage(Page):
     """Scan files with YARA rules (only when yara-python is installed)."""
 
     title = "YARA Scanner"
+    clearable = True
     subtitle = "Rule-based scanning of files with your own YARA rules (optional module)."
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:

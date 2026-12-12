@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asgard"
-version = "0.2.0"
+version = "0.3.0"
 description = "Digital Forensics & Software Integrity Analyzer (education / lab use)"
 readme = "README.md"
 license = { text = "MIT" }

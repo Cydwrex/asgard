@@ -20,6 +20,14 @@ from asgard.core.diff_engine import ChangeItem
 from asgard.core.enums import ChangeType
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.explain import (
+    error_text,
+    pe_change_line,
+    pe_meaning,
+    section,
+    signature_meaning,
+    yes_no,
+)
 from asgard.gui.i18n import tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel, StatusFilterProxy
 from asgard.gui.pages.base import Page, make_table
@@ -46,60 +54,61 @@ def version_rows(outcome: VersionOutcome) -> list[dict[str, Any]]:
 
 
 def describe_version_item(item: ChangeItem, outcome: VersionOutcome) -> str:
-    """File differences followed by PE and signature details."""
-    text = describe_item(item, (tr("Old version"), tr("New version")))
-    lines: list[str] = []
+    """File differences first, then readable PE and signature differences."""
+    lines = [describe_item(item, (tr("Old version"), tr("New version"))), ""]
     comparison = outcome.comparison
     if comparison is not None:
-        old_pe = comparison.old.pe.get(item.rel_path)
-        new_pe = comparison.new.pe.get(item.rel_path)
-        for label, pe in ((tr("old"), old_pe), (tr("new"), new_pe)):
+        structure: list[str] = []
+        for label, side in ((tr("Old version"), "old"), (tr("New version"), "new")):
+            pe = getattr(comparison, side).pe.get(item.rel_path)
             if pe is not None:
-                version = pe.version_info.get("FileVersion", "–")
-                lines.append(
-                    "\n"
-                    + tr(
-                        "PE ({side}): {machine}, {subsystem}, {kind}, file version {version}, "
+                structure.append(
+                    tr(
+                        "{side}: {kind} for {machine}, {subsystem}, file version {version}, "
                         "{sections} sections, signature present: {signed}",
                         side=label,
+                        kind="DLL" if pe.is_dll else "EXE",
                         machine=pe.machine,
                         subsystem=pe.subsystem,
-                        kind="DLL" if pe.is_dll else "EXE",
-                        version=version,
+                        version=pe.version_info.get("FileVersion", "–"),
                         sections=len(pe.sections),
-                        signed=tr("yes") if pe.has_signature else tr("no"),
+                        signed=yes_no(pe.has_signature),
                     )
                 )
-        diffs = comparison.pe_diffs.get(item.rel_path)
-        if diffs:
-            lines.append("\n" + tr("PE differences:"))
-            lines += [f"  {c['field']}: {c['old']!r} -> {c['new']!r}" for c in diffs]
-        for side in ("old", "new"):
             err = getattr(comparison, side).pe_errors.get(item.rel_path)
             if err:
-                lines.append(
-                    "\n" + tr("PE analysis ({side}) failed: {code} {message}",
-                               side=tr(side), code=err[0], message=err[1])
+                structure.append(
+                    tr("{side}: the program structure could not be read: {cause}",
+                       side=label, cause=error_text(err[0], err[1]))
                 )  # fmt: skip
-    lines.append("\n" + tr("Files:") + "\n" + text)
-    for side in ("old", "new"):
+        lines += section(tr("Program structure (PE)"), structure)
+        diffs = comparison.pe_diffs.get(item.rel_path)
+        if diffs:
+            lines += section(
+                tr("Program structure differences"),
+                ["• " + pe_change_line(c) for c in diffs] + ["", *pe_meaning(diffs)],
+            )
+    signatures: list[str] = []
+    for label, side in ((tr("Old version"), "old"), (tr("New version"), "new")):
         sig = outcome.signatures.get(side, {}).get(item.rel_path)
         if sig:
-            signer = sig.get("signer_subject") or "–"
-            status = status_style(str(sig.get("status"))).label
-            lines.append(
-                "\n" + tr("Signature ({side}): {status} · signer {signer}",
-                           side=tr(side), status=status, signer=signer)
+            status = str(sig.get("status"))
+            signatures.append(
+                tr("{side}: {status} · signer {signer}", side=label,
+                   status=status_style(status).label, signer=sig.get("signer_subject") or "–")
             )  # fmt: skip
+            signatures.append("  " + signature_meaning(status))
             if sig.get("detail"):
-                lines.append(f"  {sig['detail']}")
-    return "\n".join(lines).lstrip("\n")
+                signatures.append(f"  {sig['detail']}")
+    lines += section(tr("Digital signature"), signatures)
+    return "\n".join(lines).rstrip()
 
 
 class SoftwareComparisonPage(Page):
     """Compare two versions of an application."""
 
     title = "Software Comparison"
+    clearable = True
     subtitle = (
         "Compare two versions of an application: added, removed and modified files, "
         "and for EXE/DLL files the PE structure and version resources."
@@ -171,7 +180,8 @@ class SoftwareComparisonPage(Page):
                 Column("old_size", tr("Size before"), "number"),
                 Column("new_size", tr("Size after"), "number"),
                 Column("pe", tr("PE changes"), "number"),
-                Column("signature", tr("Signature (new)")),
+                Column("signature", tr("Signature (new)"), "status"),
+                Column("explanation", tr("Explanation")),
             ]
         )
         self.proxy.setSourceModel(self.model)
@@ -246,6 +256,12 @@ class SoftwareComparisonPage(Page):
         if problems:
             text += " " + tr("{count} entries could not be read or parsed.", count=problems)
         self.banner.show_message(kind, text)
+
+    def clear_results(self) -> None:
+        """Also reset the filter counters."""
+        super().clear_results()
+        for change, button in self.filter_buttons.items():
+            button.setText(badge_text(change.value))
 
     def _apply_filter(self) -> None:
         allowed = {c.value for c, b in self.filter_buttons.items() if b.isChecked()}
