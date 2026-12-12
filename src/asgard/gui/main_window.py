@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from asgard import APP_NAME, __version__
+from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
 from asgard.gui.pages.base import Page, PlaceholderPage
 from asgard.gui.pages.dashboard import DashboardPage
@@ -29,7 +32,10 @@ from asgard.gui.pages.settings import SettingsPage
 from asgard.gui.pages.signature import SignaturePage
 from asgard.gui.pages.software_comparison import SoftwareComparisonPage
 from asgard.gui.pages.yara import YaraPage
+from asgard.gui.theme.tokens import STATUS_STYLES
 from asgard.services.yara_service import yara_available
+from asgard.storage.database import Database
+from asgard.storage.verify import IntegrityReport, verify_database
 
 PAGE_NAMES = (
     "Dashboard",
@@ -54,7 +60,8 @@ def _placeholders(context: AppContext) -> dict[str, Page]:
 class MainWindow(QMainWindow):
     """Top-level window."""
 
-    def __init__(self, context: AppContext) -> None:
+    def __init__(self, context: AppContext, *, verify_on_start: bool = False) -> None:
+        """``verify_on_start`` checks the database integrity in the background."""
         super().__init__()
         self.context = context
         self.setWindowTitle(f"{APP_NAME} · Digital Forensics & Software Integrity Analyzer")
@@ -123,6 +130,9 @@ class MainWindow(QMainWindow):
         self.yara_label = QLabel("YARA: available" if yara_ok else "YARA: not installed")
         self.yara_label.setToolTip(yara_reason)
         self.statusBar().addPermanentWidget(self.yara_label)
+        self.integrity_label = QLabel("Integrity: not checked yet")
+        self.integrity_label.setToolTip("Analysis History > Verify database checks it any time.")
+        self.statusBar().addPermanentWidget(self.integrity_label)
         context.job_started.connect(lambda t: self.job_label.setText(f"▶ {t}"))
         context.job_finished.connect(lambda: self.job_label.setText("Idle"))
         context.data_changed.connect(self._refresh_current)
@@ -130,6 +140,41 @@ class MainWindow(QMainWindow):
             lambda: self.db_label.setText(f"Database: {context.database_path}")
         )
         self.nav.setCurrentRow(0)
+        if verify_on_start:
+            self.verify_database()
+
+    def verify_database(self) -> None:
+        """Check the audit chain, row hashes and sealed runs in the background."""
+
+        def work(db: Database, _cancel: CancellationToken, _progress: Any) -> IntegrityReport:
+            return verify_database(db)
+
+        self.integrity_label.setText("Integrity: checking…")
+        job = self.context.run_job("Verifying database integrity", work)
+        job.signals.succeeded.connect(self._show_integrity)
+        job.signals.failed.connect(
+            lambda msg: self._set_integrity(False, f"Integrity: check failed ({msg})")
+        )
+
+    def _show_integrity(self, report: IntegrityReport) -> None:
+        if report.ok:
+            self._set_integrity(
+                True,
+                f"Integrity: verified ({report.sealed_runs_checked} sealed runs, "
+                f"{report.rows_checked} rows)",
+            )
+            return
+        problems = len(report.findings) + (0 if report.chain.ok else 1)
+        self._set_integrity(False, f"Integrity: {problems} problem(s) found")
+        self.pages[0].banner.show_message(
+            "error",
+            "The database failed its integrity check. Open Analysis History and run "
+            "'Verify database' for details. Results may have been changed outside Asgard.",
+        )
+
+    def _set_integrity(self, ok: bool, text: str) -> None:
+        self.integrity_label.setText(text)
+        self.integrity_label.setStyleSheet("" if ok else f"color: {STATUS_STYLES['error'].color};")
 
     def page(self, name: str) -> Page:
         """Page by its navigation name."""

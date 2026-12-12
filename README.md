@@ -14,8 +14,8 @@ forensic evidence only through a proper acquisition process and expert review.
 | 4 | GUI shell (PySide6) | Done |
 | 5 | Evidence + reporting (PDF / JSON / CSV) | Done |
 | 6 | Version comparison, PE, digital signatures | Done |
-| 7 | YARA (optional) | **In review** |
-| 8 | Hardening and packaging | Not started |
+| 7 | YARA (optional) | Done |
+| 8 | Hardening and packaging | **In review** |
 
 Start the GUI with `asgard` (or `python -m asgard`). All ten pages are built.
 YARA scanning needs the optional extra: `pip install -e ".[yara]"`; without it
@@ -129,6 +129,32 @@ with Database("asgard.db") as db:
   "YARA rule files" and "Files not scanned" tables.
 - Without `yara-python` the page and the status bar say "not installed"; no
   run is created and nothing is faked.
+
+## What phase 8 adds
+
+- `asgard --version` and `asgard --self-check`: a headless check that really
+  runs hashing, a baseline and comparison with sealing and database
+  verification, the signature verifier, PDF/JSON/CSV export, the bundled fonts,
+  YARA (if installed) and the GUI (offscreen), in a temporary folder.
+- Log file (`asgard.log`, rotating, 5 x 1 MB) in the per-user log folder.
+  Unexpected errors are logged with their traceback and shown in a message
+  box instead of closing the window silently.
+- The database is verified in the background at start; the status bar shows
+  the result and the Dashboard shows an error banner if it fails.
+- Inter and JetBrains Mono (SIL OFL) are bundled and used by the GUI and PDF
+  reports, so reports look the same on every machine. Harmless sample YARA
+  rules ship in `asgard/resources/yara_rules`.
+- Packaged builds with PyInstaller (`packaging/asgard.spec`): one folder for
+  Windows (`asgard.exe` GUI and `asgard-cli.exe` console twin) and Linux. CI
+  builds both, runs `--self-check` on the built program and keeps the archives
+  as workflow artifacts for 14 days. Third-party licenses: `NOTICE.md`.
+
+### Packaged builds
+
+Download `asgard-Windows` or `asgard-Linux` from the latest successful
+"Package" workflow run, unpack it and start `asgard.exe` / `asgard`. Check a
+copy with `asgard-cli.exe --self-check` (Windows) or `./asgard --self-check`.
+The Windows build is not code-signed, so SmartScreen may warn on first start.
 
 ## Development
 

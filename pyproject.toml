@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asgard"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Digital Forensics & Software Integrity Analyzer (education / lab use)"
 readme = "README.md"
 license = { text = "MIT" }
@@ -34,6 +34,7 @@ asgard = "asgard.app:main"
 [project.optional-dependencies]
 windows = ["pywin32>=306; sys_platform == 'win32'"]
 yara = ["yara-python>=4.5"]
+package = ["pyinstaller>=6.11"]
 dev = [
     "pytest>=9.0",
     "pytest-cov>=6.0",
@@ -51,6 +52,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "asgard.storage" = ["migrations/*.sql"]
+"asgard.resources" = ["fonts/*.ttf", "fonts/*.txt", "yara_rules/*.yar"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
