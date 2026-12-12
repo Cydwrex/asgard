@@ -8,6 +8,7 @@ to at most 10 updates per second before it crosses into the GUI thread.
 
 from __future__ import annotations
 
+import logging
 import time
 import traceback
 from collections.abc import Callable
@@ -18,6 +19,8 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 from asgard.core.errors import AsgardError, RunFailedError
 from asgard.core.progress import CancellationToken, ProgressEvent
 from asgard.storage.database import Database
+
+_log = logging.getLogger("asgard.jobs")
 
 JobFunction = Callable[[Database, CancellationToken, Callable[[ProgressEvent], None]], Any]
 
@@ -61,14 +64,17 @@ class ServiceJob(QRunnable):
             with Database(self._database_path) as db:
                 result = self._function(db, self.cancel_token, self._progress)
         except RunFailedError as exc:
+            _log.warning("run %s failed", exc.run_id, exc_info=exc.__cause__ or exc)
             cause = exc.__cause__
             detail = str(cause) if cause is not None else str(exc)
             self.signals.failed.emit(
                 f"Analysis failed and was recorded (run {exc.run_id}): {detail}"
             )
         except (AsgardError, OSError, ValueError) as exc:
+            _log.info("job stopped: %s", exc)
             self.signals.failed.emit(str(exc))
         except Exception as exc:  # never let a worker die silently
+            _log.exception("internal error in a background job")
             self.signals.failed.emit(
                 f"Internal error: {type(exc).__name__}: {exc}\n{traceback.format_exc(limit=5)}"
             )

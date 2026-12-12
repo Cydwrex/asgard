@@ -92,3 +92,41 @@ def test_show_page_keeps_navigation_in_sync(window: MainWindow) -> None:
     window.show_page(index)
     assert window.nav.currentRow() == index
     assert window.stack.currentIndex() == index
+
+
+def test_database_is_verified_on_start(qtbot: QtBot, context: AppContext) -> None:
+    from asgard.gui.main_window import MainWindow as Window
+
+    win = Window(context, verify_on_start=True)
+    qtbot.addWidget(win)
+    qtbot.waitUntil(lambda: not context.busy, timeout=15_000)
+    assert win.integrity_label.text().startswith("Integrity: verified")
+
+
+def test_tampered_database_is_reported_on_start(
+    qtbot: QtBot, context: AppContext, tmp_path: Path
+) -> None:
+    from asgard.gui.main_window import MainWindow as Window
+    from asgard.services.integrity_service import IntegrityService
+    from asgard.storage.database import Database
+
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / "a.txt").write_text("a")
+    with Database(context.database_path) as db:
+        IntegrityService(db).create_baseline(tree, "b")
+        db.conn.execute("DROP TRIGGER file_records_sealed_update")
+        db.conn.execute("UPDATE file_records SET rel_path = 'forged.txt'")
+        db.conn.commit()
+    win = Window(context, verify_on_start=True)
+    qtbot.addWidget(win)
+    qtbot.waitUntil(lambda: not context.busy, timeout=15_000)
+    assert "problem" in win.integrity_label.text()
+    assert win.pages[0].banner.kind == "error"
+
+
+def test_bundled_fonts_are_registered(window: MainWindow) -> None:
+    from PySide6.QtGui import QFontDatabase
+
+    families = set(QFontDatabase.families())
+    assert {"Inter", "JetBrains Mono"} <= families

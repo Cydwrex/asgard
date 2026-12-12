@@ -38,12 +38,15 @@ from reportlab.platypus import (
 )
 
 from asgard.reporting.report_model import Report, Table
+from asgard.resources import font_path
 
 MAX_PDF_ROWS = 5000
 
 _WINDOWS_FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 # (regular, bold, mono) candidates, first complete set wins.
 _FONT_SETS: tuple[tuple[str, str, str], ...] = (
+    # Bundled Inter / JetBrains Mono first: the same PDF on every system.
+    (str(font_path("regular")), str(font_path("bold")), str(font_path("mono"))),
     ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
      "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),

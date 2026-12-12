@@ -96,6 +96,20 @@ report will contain.
   `magic` are not part of that build.
 - A match is an observation ("this rule matched"), not a verdict.
 
+## Packaged builds (phase 8)
+
+- Builds are made on GitHub's `windows-latest` and `ubuntu-latest` runners
+  (x86-64 only). The Linux build needs a glibc at least as new as the build
+  machine's (printed in the CI log; Ubuntu 24.04 / glibc 2.39 at the time of
+  writing) plus the usual X11/Wayland, EGL and fontconfig libraries.
+- The Windows build is not code-signed (no certificate), so SmartScreen may
+  warn. `asgard.exe` has no console; use `asgard-cli.exe` for `--version`
+  and `--self-check`.
+- No installer and no auto-update: the build is a folder to unpack. Settings,
+  database and logs live in the per-user folders, not next to the program.
+- Builds were verified in CI with `--self-check` (offscreen GUI). They have
+  not been tried by hand on a physical Windows 10/11 machine.
+
 ## Verification status (phase 2)
 
 - Linux: all tests run and pass.
