@@ -16,6 +16,7 @@ class AppContext(QObject):
 
     data_changed = Signal()  # a run finished: pages refresh their lists
     settings_changed = Signal()
+    language_changed = Signal(str)  # new language code; the window is rebuilt
     job_started = Signal(str)  # title
     job_finished = Signal()
 
@@ -40,10 +41,13 @@ class AppContext(QObject):
     def update_settings(self, settings: Settings) -> None:
         """Validate, persist and broadcast new settings."""
         self.store.save(settings)
+        old_language = self.settings.language
         self.settings = settings.validated()
         self._ensure_database()
         self.settings_changed.emit()
         self.data_changed.emit()
+        if self.settings.language != old_language:
+            self.language_changed.emit(self.settings.language)
 
     def open_database(self) -> Database:
         """Connection for the GUI thread (reads and short writes only)."""

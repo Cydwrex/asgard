@@ -25,8 +25,10 @@ from PySide6.QtWidgets import (
 from asgard.core.enums import AccessMode, HashAlgorithm, RunType
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel
 from asgard.gui.pages.base import Page, make_table
+from asgard.gui.theme.tokens import status_style
 from asgard.gui.widgets import Card, JobProgressPanel, PathPicker
 from asgard.modules.evidence import HashObservation
 from asgard.services.evidence_service import (
@@ -38,7 +40,7 @@ from asgard.storage.audit import AuditLog
 from asgard.storage.database import Database
 from asgard.storage.repositories import RunRepository, RunRow
 
-READ_ONLY_NOTE = (
+READ_ONLY_NOTE = N_(
     "Asgard opens evidence read-only and never writes to it, but the operating system may "
     "still update access times while reading. For real evidence use a hardware write "
     "blocker, a read-only mount or an image copy."
@@ -66,33 +68,43 @@ def item_rows(items: list[EvidenceItemOutcome]) -> list[dict[str, Any]]:
 
 def _observation_lines(title: str, obs: HashObservation | None) -> list[str]:
     if obs is None:
-        return [f"{title}: not taken"]
-    lines = [f"{title}: {obs.path}", f"  at: {obs.at or '–'}"]
+        return [tr("{side}: not taken", side=title)]
+    lines = [f"{title}: {obs.path}", "  " + tr("at: {time}", time=obs.at or "–")]
     if obs.error_code:
-        lines.append(f"  error: {obs.error_code} {obs.error_message or ''}".rstrip())
+        message = tr("error: {code} {message}", code=obs.error_code,
+                     message=obs.error_message or "")  # fmt: skip
+        lines.append(f"  {message}".rstrip())
     lines += [f"  {a.value}: {h}" for a, h in sorted(obs.hashes.items())]
     if obs.metadata is not None:
         m = obs.metadata
-        lines.append(f"  size: {m.size} bytes, mtime_ns: {m.mtime_ns}, atime_ns: {m.atime_ns}")
+        lines.append(
+            "  " + tr("size: {size} bytes", size=m.size)
+            + f", mtime_ns: {m.mtime_ns}, atime_ns: {m.atime_ns}"
+        )  # fmt: skip
     return lines
 
 
 def describe_item(item: EvidenceItemOutcome) -> str:
     """Detail text for one evidence item."""
-    lines = [f"Source: {item.source_path}", f"Result: {item.status.value} ({item.reason})", ""]
-    lines += _observation_lines("Before", item.pre)
+    lines = [
+        tr("Source: {path}", path=item.source_path),
+        tr("Result: {result}", result=f"{status_style(item.status.value).label} ({item.reason})"),
+        "",
+    ]
+    lines += _observation_lines(tr("Before"), item.pre)
     if item.copy is not None:
-        lines += ["", *_observation_lines("Working copy", item.copy)]
-    lines += ["", *_observation_lines("After", item.post)]
+        lines += ["", *_observation_lines(tr("Working copy"), item.copy)]
+    lines += ["", *_observation_lines(tr("After"), item.post)]
     return "\n".join(lines)
 
 
 def run_label(run: RunRow) -> str:
     """Combo box text for an evidence run."""
-    case = run.parameters.get("case_label") or "no case label"
+    case = run.parameters.get("case_label") or tr("no case label")
     items = (run.summary or {}).get("items", "?")
-    kind = "re-verification" if run.parameters.get("reverifies_run_id") else "acquisition"
-    return f"{run.started_at[:19].replace('T', ' ')} · {case} · {items} items · {kind}"
+    kind = tr("re-verification") if run.parameters.get("reverifies_run_id") else tr("acquisition")
+    when = run.started_at[:19].replace("T", " ")
+    return f"{when} · {case} · " + tr("{count} items", count=items) + f" · {kind}"
 
 
 class EvidencePage(Page):
@@ -114,11 +126,11 @@ class EvidencePage(Page):
 
         self.model = RowTableModel(
             [
-                Column("source", "Source", "mono"),
-                Column("status", "Result", "status"),
-                Column("pre", "Hash before", "mono"),
-                Column("post", "Hash after", "mono"),
-                Column("reason", "Reason"),
+                Column("source", tr("Source"), "mono"),
+                Column("status", tr("Result"), "status"),
+                Column("pre", tr("Hash before"), "mono"),
+                Column("post", tr("Hash after"), "mono"),
+                Column("reason", tr("Reason")),
             ]
         )
         self.table = make_table()
@@ -130,7 +142,7 @@ class EvidencePage(Page):
         self.detail = QPlainTextEdit()
         self.detail.setObjectName("Mono")
         self.detail.setReadOnly(True)
-        self.detail.setPlaceholderText("Select an item to see its hashes and timestamps.")
+        self.detail.setPlaceholderText(tr("Select an item to see its hashes and timestamps."))
         splitter = QSplitter()
         splitter.addWidget(self.table)
         splitter.addWidget(self.detail)
@@ -144,38 +156,38 @@ class EvidencePage(Page):
     # ------------------------------------------------------------------ layout
 
     def _acquire_card(self) -> Card:
-        card = Card("Acquire evidence")
+        card = Card(tr("Acquire evidence"))
         form = QFormLayout()
         self.case_label = QLineEdit()
-        self.case_label.setPlaceholderText("e.g. CASE-2026-014 (optional)")
-        form.addRow("Case label", self.case_label)
+        self.case_label.setPlaceholderText(tr("e.g. CASE-2026-014 (optional)"))
+        form.addRow(tr("Case label"), self.case_label)
         card.body.addLayout(form)
 
         self.sources = QListWidget()
         self.sources.setMaximumHeight(110)
         card.body.addWidget(self.sources)
         buttons = QHBoxLayout()
-        add_files = QPushButton("Add files…")
+        add_files = QPushButton(tr("Add files…"))
         add_files.clicked.connect(self._add_files)
-        add_folder = QPushButton("Add folder…")
+        add_folder = QPushButton(tr("Add folder…"))
         add_folder.clicked.connect(self._add_folder)
-        remove = QPushButton("Remove")
+        remove = QPushButton(tr("Remove"))
         remove.clicked.connect(self._remove_selected)
-        clear = QPushButton("Clear")
+        clear = QPushButton(tr("Clear"))
         clear.clicked.connect(self.sources.clear)
         for b in (add_files, add_folder, remove, clear):
             buttons.addWidget(b)
         buttons.addStretch(1)
         card.body.addLayout(buttons)
 
-        self.in_place = QRadioButton("Analyse in place (read-only)")
+        self.in_place = QRadioButton(tr("Analyse in place (read-only)"))
         self.in_place.setChecked(True)
-        self.with_copy = QRadioButton("Make a verified working copy in:")
+        self.with_copy = QRadioButton(tr("Make a verified working copy in:"))
         group = QButtonGroup(self)
         group.addButton(self.in_place)
         group.addButton(self.with_copy)
         self.copy_dir = PathPicker(
-            "Folder for working copies (outside the evidence)",
+            tr("Folder for working copies (outside the evidence)"),
             allow_file=False,
             read_only_hint=False,
         )
@@ -185,28 +197,30 @@ class EvidencePage(Page):
         card.body.addWidget(self.with_copy)
         card.body.addWidget(self.copy_dir)
 
-        note = QLabel(READ_ONLY_NOTE)
+        note = QLabel(tr(READ_ONLY_NOTE))
         note.setWordWrap(True)
         note.setObjectName("PageSubtitle")
         card.body.addWidget(note)
-        self.acquire_button = QPushButton("Hash and verify")
+        self.acquire_button = QPushButton(tr("Hash and verify"))
         self.acquire_button.setObjectName("Primary")
         self.acquire_button.clicked.connect(self.start_acquire)
         card.body.addWidget(self.acquire_button, 0, Qt.AlignmentFlag.AlignRight)
         return card
 
     def _reverify_card(self) -> Card:
-        card = Card("Re-verify earlier evidence")
+        card = Card(tr("Re-verify earlier evidence"))
         text = QLabel(
-            "Hash the sources of an earlier evidence run again and compare them with the "
-            "hashes recorded then. The earlier run is integrity-checked first."
+            tr(
+                "Hash the sources of an earlier evidence run again and compare them with the "
+                "hashes recorded then. The earlier run is integrity-checked first."
+            )
         )
         text.setWordWrap(True)
         text.setObjectName("PageSubtitle")
         card.body.addWidget(text)
         self.runs = QComboBox()
         card.body.addWidget(self.runs)
-        self.reverify_button = QPushButton("Re-verify")
+        self.reverify_button = QPushButton(tr("Re-verify"))
         self.reverify_button.clicked.connect(self.start_reverify)
         card.body.addWidget(self.reverify_button, 0, Qt.AlignmentFlag.AlignRight)
         holder = QVBoxLayout()
@@ -229,11 +243,11 @@ class EvidencePage(Page):
         return [self.sources.item(i).text() for i in range(self.sources.count())]
 
     def _add_files(self) -> None:
-        files, _ = QFileDialog.getOpenFileNames(self, "Select evidence files")
+        files, _ = QFileDialog.getOpenFileNames(self, tr("Select evidence files"))
         self.add_sources(files)
 
     def _add_folder(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "Select evidence folder")
+        folder = QFileDialog.getExistingDirectory(self, tr("Select evidence folder"))
         self.add_sources([folder] if folder else [])
 
     def _remove_selected(self) -> None:
@@ -259,12 +273,12 @@ class EvidencePage(Page):
         """Validate the form and start an acquisition job."""
         sources = self.source_paths()
         if not sources:
-            self.banner.show_message("warning", "Add at least one evidence file or folder.")
+            self.banner.show_message("warning", tr("Add at least one evidence file or folder."))
             return
         mode = AccessMode.VERIFIED_COPY if self.with_copy.isChecked() else AccessMode.IN_PLACE
         copy_dir = self.copy_dir.path or None
         if mode is AccessMode.VERIFIED_COPY and not copy_dir:
-            self.banner.show_message("warning", "Choose a folder for the working copies.")
+            self.banner.show_message("warning", tr("Choose a folder for the working copies."))
             return
         label = self.case_label.text().strip() or None
         algorithms = self.context.settings.scan_options().algorithms
@@ -275,19 +289,19 @@ class EvidencePage(Page):
                 cancel=cancel, progress=progress,
             )  # fmt: skip
 
-        self._run("Hashing evidence", work)
+        self._run(tr("Hashing evidence"), work)
 
     def start_reverify(self) -> None:
         """Start re-verification of the selected evidence run."""
         run_id = self.runs.currentData()
         if not run_id:
-            self.banner.show_message("warning", "There is no evidence run to re-verify yet.")
+            self.banner.show_message("warning", tr("There is no evidence run to re-verify yet."))
             return
 
         def work(db: Database, cancel: CancellationToken, progress: Any) -> EvidenceOutcome:
             return EvidenceService(db).reverify(run_id, cancel=cancel, progress=progress)
 
-        self._run("Re-verifying evidence", work)
+        self._run(tr("Re-verifying evidence"), work)
 
     def _run(self, title: str, work: Any) -> None:
         self.banner.hide()
@@ -302,20 +316,28 @@ class EvidencePage(Page):
         """Show the items of a finished run and a one-line verdict."""
         self.model.set_rows(item_rows(outcome.items))
         s = outcome.run.summary
-        counts = (
-            f"{s.get('verified', 0)} verified, {s.get('mismatch', 0)} mismatch, "
-            f"{s.get('incomplete', 0)} incomplete"
+        counts = tr(
+            "{verified} verified, {mismatch} mismatch, {incomplete} incomplete",
+            verified=s.get("verified", 0),
+            mismatch=s.get("mismatch", 0),
+            incomplete=s.get("incomplete", 0),
         )
         if outcome.skipped:
-            counts += f", {len(outcome.skipped)} skipped (links or unreadable paths)"
+            counts += ", " + tr(
+                "{count} skipped (links or unreadable paths)", count=len(outcome.skipped)
+            )
         if s.get("cancelled"):
-            self.banner.show_message("warning", f"Cancelled; partial run recorded. {counts}.")
+            self.banner.show_message(
+                "warning", tr("Cancelled; partial run recorded. {counts}.", counts=counts)
+            )
         elif s.get("mismatch"):
-            self.banner.show_message("error", f"Hash mismatch found: {counts}.")
+            self.banner.show_message("error", tr("Hash mismatch found: {counts}.", counts=counts))
         elif s.get("incomplete") or outcome.skipped:
-            self.banner.show_message("warning", f"Not every item could be verified: {counts}.")
+            self.banner.show_message(
+                "warning", tr("Not every item could be verified: {counts}.", counts=counts)
+            )
         else:
-            self.banner.show_message("success", f"All items verified: {counts}.")
+            self.banner.show_message("success", tr("All items verified: {counts}.", counts=counts))
         self.refresh()
 
     def _set_enabled(self, enabled: bool) -> None:

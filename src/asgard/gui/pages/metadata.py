@@ -10,14 +10,16 @@ from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QSplitter, QW
 from asgard.core.progress import CancellationToken
 from asgard.core.walker import ScanOptions
 from asgard.gui.context import AppContext
+from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel, StatusFilterProxy
 from asgard.gui.pages.base import Page, make_table
+from asgard.gui.theme.tokens import status_style
 from asgard.gui.widgets import Card, JobProgressPanel, PathPicker
 from asgard.modules.metadata import MetadataReport
 from asgard.services.metadata_service import MetadataOutcome, MetadataService
 from asgard.storage.database import Database
 
-PLATFORM_NOTE = (
+PLATFORM_NOTE = N_(
     "File-system metadata differs between Windows and Linux. Unsupported values are shown as "
     "'–' and listed under 'Not available'. Access times are unreliable on both systems, and "
     "on Linux 'changed' is the inode change time, not the creation time."
@@ -44,35 +46,40 @@ def report_rows(reports: list[MetadataReport]) -> list[dict[str, Any]]:
 
 def describe_report(r: MetadataReport) -> str:
     """Detail text for one report."""
+    dash = "–"
+    read_status = status_style(r.read_status.value).label + (f" ({r.error})" if r.error else "")
+    readonly = dash if r.readonly is None else (tr("yes") if r.readonly else tr("no"))
     lines = [
-        f"Name: {r.name}",
-        f"Extension: {r.extension or '–'}",
-        f"Type: {r.entry_type.value}",
-        f"Read status: {r.read_status.value}" + (f" ({r.error})" if r.error else ""),
-        f"Size: {r.size if r.size is not None else '–'} bytes",
-        f"MIME type: {r.mime_type or '–'} (detected by {r.mime_source})",
+        tr("Name: {value}", value=r.name),
+        tr("Extension: {value}", value=r.extension or dash),
+        tr("Type: {value}", value=r.entry_type.value),
+        tr("Read status: {value}", value=read_status),
+        tr("Size: {value} bytes", value=r.size if r.size is not None else dash),
+        tr("MIME type: {value} (detected by {source})", value=r.mime_type or dash,
+           source=r.mime_source),
         "",
-        "Timestamps (UTC):",
-    ]
-    lines += [f"  {k}: {v or '–'}" for k, v in r.timestamps.items()]
+        tr("Timestamps (UTC):"),
+    ]  # fmt: skip
+    lines += [f"  {k}: {v or dash}" for k, v in r.timestamps.items()]
     lines += [
         "",
-        f"Permissions: {r.permissions or '–'}",
-        f"Owner: {r.owner or '–'}",
-        f"Group: {r.group or '–'}",
-        f"Read-only: {'–' if r.readonly is None else ('yes' if r.readonly else 'no')}",
+        tr("Permissions: {value}", value=r.permissions or dash),
+        tr("Owner: {value}", value=r.owner or dash),
+        tr("Group: {value}", value=r.group or dash),
+        tr("Read-only: {value}", value=readonly),
     ]
     if r.symlink_target:
-        lines.append(f"Symlink target: {r.symlink_target}")
+        lines.append(tr("Symlink target: {value}", value=r.symlink_target))
     if r.version_info:
-        lines += ["", "Version information (PE):"]
+        lines += ["", tr("Version information (PE):")]
         lines += [f"  {k}: {v}" for k, v in sorted(r.version_info.items())]
     if r.hashes:
-        lines += ["", "Hashes:"] + [f"  {a.value}: {h}" for a, h in r.hashes.items()]
+        lines += ["", tr("Hashes:")] + [f"  {a.value}: {h}" for a, h in r.hashes.items()]
     if r.unsupported:
-        lines += ["", "Not available on this platform: " + ", ".join(r.unsupported)]
+        lines += ["", tr("Not available on this platform: {fields}",
+                         fields=", ".join(r.unsupported))]  # fmt: skip
     if r.notes:
-        lines += ["", "Notes:"] + [f"  {k}: {v}" for k, v in r.notes.items()]
+        lines += ["", tr("Notes:")] + [f"  {k}: {v}" for k, v in r.notes.items()]
     return "\n".join(lines)
 
 
@@ -84,14 +91,14 @@ class MetadataPage(Page):
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
-        card = Card("Analyse")
+        card = Card(tr("Analyse"))
         self.path = PathPicker()
         card.body.addWidget(self.path)
-        self.run_button = QPushButton("Analyse")
+        self.run_button = QPushButton(tr("Analyse"))
         self.run_button.setObjectName("Primary")
         self.run_button.clicked.connect(self.start)
         card.body.addWidget(self.run_button, 0, Qt.AlignmentFlag.AlignRight)
-        note = QLabel(PLATFORM_NOTE)
+        note = QLabel(tr(PLATFORM_NOTE))
         note.setWordWrap(True)
         note.setObjectName("PageSubtitle")
         card.body.addWidget(note)
@@ -103,14 +110,14 @@ class MetadataPage(Page):
 
         self.model = RowTableModel(
             [
-                Column("rel_path", "Path", "mono"),
-                Column("read_status", "Status", "status"),
-                Column("entry_type", "Type"),
-                Column("size", "Size", "number"),
-                Column("mime_type", "MIME type"),
-                Column("modified", "Modified (UTC)"),
-                Column("permissions", "Permissions", "mono"),
-                Column("owner", "Owner"),
+                Column("rel_path", tr("Path"), "mono"),
+                Column("read_status", tr("Status"), "status"),
+                Column("entry_type", tr("Type")),
+                Column("size", tr("Size"), "number"),
+                Column("mime_type", tr("MIME type")),
+                Column("modified", tr("Modified (UTC)")),
+                Column("permissions", tr("Permissions"), "mono"),
+                Column("owner", tr("Owner")),
             ]
         )
         self.proxy = StatusFilterProxy("read_status")
@@ -122,7 +129,7 @@ class MetadataPage(Page):
         self.detail = QPlainTextEdit()
         self.detail.setObjectName("Mono")
         self.detail.setReadOnly(True)
-        self.detail.setPlaceholderText("Select a row for full details.")
+        self.detail.setPlaceholderText(tr("Select a row for full details."))
         splitter = QSplitter()
         splitter.addWidget(self.table)
         splitter.addWidget(self.detail)
@@ -137,7 +144,7 @@ class MetadataPage(Page):
         """Start the metadata analysis."""
         target = self.path.path
         if not target:
-            self.banner.show_message("warning", "Choose a file or folder first.")
+            self.banner.show_message("warning", tr("Choose a file or folder first."))
             return
         options = self.context.settings.scan_options()
 
@@ -150,8 +157,8 @@ class MetadataPage(Page):
             )
 
         self.banner.hide()
-        self.progress.start("Analysing metadata")
-        job = self.context.run_job("Analysing metadata", work)
+        self.progress.start(tr("Analysing metadata"))
+        job = self.context.run_job(tr("Analysing metadata"), work)
         job.signals.progress.connect(self.progress.update_progress)
         job.signals.succeeded.connect(self.show_outcome)
         job.signals.failed.connect(lambda msg: self.banner.show_message("error", msg))
@@ -163,12 +170,16 @@ class MetadataPage(Page):
         errors = outcome.run.summary.get("errors", 0)
         if outcome.run.summary.get("cancelled"):
             self.banner.show_message(
-                "warning", "Analysis cancelled; the partial run was recorded."
+                "warning", tr("Analysis cancelled; the partial run was recorded.")
             )
         elif errors:
-            self.banner.show_message("warning", f"{errors} entries could not be read.")
+            self.banner.show_message(
+                "warning", tr("{count} entries could not be read.", count=errors)
+            )
         else:
-            self.banner.show_message("success", f"{len(outcome.reports)} entries analysed.")
+            self.banner.show_message(
+                "success", tr("{count} entries analysed.", count=len(outcome.reports))
+            )
 
     def _show_detail(self, current: QModelIndex, _previous: QModelIndex) -> None:
         row = current.data(ROW_ROLE) if current.isValid() else None

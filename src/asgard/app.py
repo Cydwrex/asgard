@@ -24,6 +24,7 @@ def create_application(argv: Sequence[str] | None = None) -> QApplication:
     """Create and style the ``QApplication`` (Fusion style for identical look on all OSes)."""
     from PySide6.QtWidgets import QApplication, QStyleFactory
 
+    from asgard.gui.icons import app_icon
     from asgard.gui.theme import build_stylesheet
 
     existing = QApplication.instance()
@@ -34,6 +35,7 @@ def create_application(argv: Sequence[str] | None = None) -> QApplication:
     register_fonts()
     app.setStyle(QStyleFactory.create("Fusion"))
     app.setStyleSheet(build_stylesheet())
+    app.setWindowIcon(app_icon())
     return app
 
 
@@ -83,16 +85,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_self_check(gui=not args.no_gui_check)
 
     from asgard.config.settings import SettingsStore
-    from asgard.gui.context import AppContext
-    from asgard.gui.main_window import MainWindow
+    from asgard.gui.main_window import WindowManager
     from asgard.logsetup import install_exception_hooks, setup_logging
 
     log_path = setup_logging()
     app = create_application([sys.argv[0], *arguments])
     install_exception_hooks(_show_unexpected_error, log_path)
-    context = AppContext(SettingsStore())
-    window = MainWindow(context, verify_on_start=True)
-    window.show()
+    manager = WindowManager(SettingsStore(), verify_on_start=True)
+    assert manager.window is not None
+    manager.window.show()
     code = int(app.exec())
     _log.info("Asgard exited with code %s", code)
     return code

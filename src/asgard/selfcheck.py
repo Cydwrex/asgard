@@ -179,9 +179,12 @@ def _gui(work: Path) -> str:
     from asgard.app import create_application
     from asgard.config.settings import Settings, SettingsStore
     from asgard.gui.context import AppContext
+    from asgard.gui.icons import logo_pixmap
     from asgard.gui.main_window import PAGE_NAMES, MainWindow
 
     app = create_application([sys.argv[0]])
+    if logo_pixmap(32).isNull() or logo_pixmap(32, white=True).isNull():
+        raise AssertionError("logo images missing from the installation")
     store = SettingsStore(work / "config" / "settings.json")
     store.save(Settings(database_path=str(work / "gui.db")))
     window = MainWindow(AppContext(store))

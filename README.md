@@ -17,7 +17,14 @@ forensic evidence only through a proper acquisition process and expert review.
 | 7 | YARA (optional) | Done |
 | 8 | Hardening and packaging | **In review** |
 
-Start the GUI with `asgard` (or `python -m asgard`). All ten pages are built.
+Start the GUI with `asgard` (or `python -m asgard`). The sidebar holds the
+Dashboard and the nine module and record pages; Settings (gear) and About sit
+in the top-right corner.
+
+The interface is available in **English and Turkish** (Settings > General >
+Language; the window reloads in the new language when you save). Reports, the
+command-line output and log files stay in English, as do technical messages
+passed through from the analysis libraries (for example OS error texts).
 YARA scanning needs the optional extra: `pip install -e ".[yara]"`; without it
 the YARA page says so and everything else works.
 
@@ -60,7 +67,7 @@ with Database("asgard.db") as db:
 
 ## What phase 4 adds
 
-- `asgard.gui` - PySide6 desktop shell with a dark theme (Fusion style + QSS,
+- `asgard.gui` - PySide6 desktop shell (Fusion style + QSS; since 0.1.0 a navy and white theme,
   status colours checked for at least 4.5:1 contrast).
 - Working pages: Dashboard, File Integrity (baseline + compare, colour-coded
   result filters, search, detail view), Metadata, History & Audit (run list,

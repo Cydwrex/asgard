@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from asgard.core.progress import ProgressEvent
+from asgard.gui.i18n import tr
 from asgard.gui.theme.tokens import COLORS, status_style
 
 
@@ -72,6 +73,7 @@ class StatCard(Card):
 
     def __init__(self, caption: str, parent: QWidget | None = None) -> None:
         super().__init__(parent=parent)
+        self.setObjectName("StatCard")
         self.value = QLabel("–")
         self.value.setObjectName("StatValue")
         self.caption = QLabel(caption)
@@ -122,7 +124,7 @@ class MessageBanner(QFrame):
         close = QPushButton("✕")
         close.setObjectName("BannerClose")
         close.setFixedWidth(28)
-        close.setToolTip("Dismiss")
+        close.setToolTip(tr("Dismiss"))
         close.clicked.connect(self.hide)
         layout.addWidget(self.label, 1)
         layout.addWidget(close)
@@ -152,7 +154,7 @@ class HashLabel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.label = QLabel("–")
         self.label.setObjectName("Mono")
-        self.copy = QPushButton("Copy")
+        self.copy = QPushButton(tr("Copy"))
         self.copy.setEnabled(False)
         self.copy.clicked.connect(self._copy)
         layout.addWidget(self.label, 1)
@@ -177,7 +179,7 @@ class PathPicker(QWidget):
 
     def __init__(
         self,
-        placeholder: str = "Choose a folder or file",
+        placeholder: str = "",
         parent: QWidget | None = None,
         *,
         allow_file: bool = True,
@@ -187,13 +189,13 @@ class PathPicker(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.edit = QLineEdit()
-        self.edit.setPlaceholderText(placeholder)
+        self.edit.setPlaceholderText(placeholder or tr("Choose a folder or file"))
         if read_only_hint:
-            self.edit.setToolTip("Asgard only reads this location; nothing is modified.")
+            self.edit.setToolTip(tr("Asgard only reads this location; nothing is modified."))
         self.edit.textChanged.connect(self.changed.emit)
-        folder = QPushButton("Folder…")
+        folder = QPushButton(tr("Folder…"))
         folder.clicked.connect(self._pick_folder)
-        file = QPushButton("File…")
+        file = QPushButton(tr("File…"))
         file.clicked.connect(self._pick_file)
         layout.addWidget(self.edit, 1)
         layout.addWidget(folder)
@@ -210,12 +212,12 @@ class PathPicker(QWidget):
         self.edit.setText(path)
 
     def _pick_folder(self) -> None:
-        chosen = QFileDialog.getExistingDirectory(self, "Select folder", self.path)
+        chosen = QFileDialog.getExistingDirectory(self, tr("Select folder"), self.path)
         if chosen:
             self.set_path(chosen)
 
     def _pick_file(self) -> None:
-        chosen, _ = QFileDialog.getOpenFileName(self, "Select file", self.path)
+        chosen, _ = QFileDialog.getOpenFileName(self, tr("Select file"), self.path)
         if chosen:
             self.set_path(chosen)
 
@@ -236,7 +238,7 @@ class JobProgressPanel(Card):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent=parent)
-        self.title = QLabel("Working…")
+        self.title = QLabel(tr("Working…"))
         self.title.setObjectName("SectionTitle")
         self.bar = QProgressBar()
         self.bar.setRange(0, 0)  # total unknown while walking: busy indicator
@@ -245,7 +247,7 @@ class JobProgressPanel(Card):
         self.current = QLabel()
         self.current.setObjectName("Mono")
         self.current.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button = QPushButton(tr("Cancel"))
         self.cancel_button.clicked.connect(self._cancel)
         row = QHBoxLayout()
         row.addWidget(self.title, 1)
@@ -259,22 +261,26 @@ class JobProgressPanel(Card):
     def start(self, title: str) -> None:
         """Show the panel for a new job."""
         self.title.setText(title)
-        self.counters.setText("Starting…")
+        self.counters.setText(tr("Starting…"))
         self.current.setText("")
         self.cancel_button.setEnabled(True)
-        self.cancel_button.setText("Cancel")
+        self.cancel_button.setText(tr("Cancel"))
         self.show()
 
     def update_progress(self, event: ProgressEvent) -> None:
         """Show the latest progress event."""
         self.counters.setText(
-            f"{event.entries_done:,} entries · {_human_bytes(event.bytes_done)} hashed"
+            tr(
+                "{entries} entries · {size} hashed",
+                entries=f"{event.entries_done:,}",
+                size=_human_bytes(event.bytes_done),
+            )
         )
         self.current.setText(event.current_path)
 
     def _cancel(self) -> None:
         self.cancel_button.setEnabled(False)
-        self.cancel_button.setText("Cancelling…")
+        self.cancel_button.setText(tr("Cancelling…"))
         self.cancel_requested.emit()
 
     def stop(self) -> None:

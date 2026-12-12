@@ -1,4 +1,4 @@
-"""Files shipped with Asgard: fonts (SIL OFL 1.1) and sample YARA rules.
+"""Files shipped with Asgard: fonts (SIL OFL 1.1), sample YARA rules and the logo.
 
 Paths resolve inside the installed package, a source checkout and a
 PyInstaller bundle alike.

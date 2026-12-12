@@ -9,11 +9,28 @@ from PySide6.QtCore import QModelIndex
 from PySide6.QtWidgets import QHBoxLayout, QPlainTextEdit, QPushButton, QSplitter, QWidget
 
 from asgard.gui.context import AppContext
+from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel, StatusFilterProxy
 from asgard.gui.pages.base import Page, make_table
+from asgard.gui.theme.tokens import status_style
 from asgard.storage.audit import AuditLog
 from asgard.storage.repositories import RunRepository, RunRow
 from asgard.storage.verify import IntegrityReport, verify_database
+
+RUN_TYPE_LABELS = {
+    "baseline": N_("Baseline"),
+    "integrity_compare": N_("Integrity comparison"),
+    "version_compare": N_("Version comparison"),
+    "evidence": N_("Evidence"),
+    "metadata": N_("Metadata"),
+    "signature": N_("Signature"),
+    "yara": N_("YARA scan"),
+}
+
+
+def run_type_label(value: str) -> str:
+    """Readable, translated name of a run type."""
+    return tr(RUN_TYPE_LABELS[value]) if value in RUN_TYPE_LABELS else value
 
 
 def run_rows(runs: list[RunRow]) -> list[dict[str, Any]]:
@@ -21,10 +38,10 @@ def run_rows(runs: list[RunRow]) -> list[dict[str, Any]]:
     return [
         {
             "started_at": r.started_at[:19].replace("T", " "),
-            "run_type": r.run_type.value,
+            "run_type": run_type_label(r.run_type.value),
             "status": r.status.value,
             "target_path": r.target_path,
-            "sealed": "sealed" if r.sealed else "open",
+            "sealed": tr("sealed") if r.sealed else tr("open"),
             "id": r.id,
             "run": r,
         }
@@ -35,23 +52,33 @@ def run_rows(runs: list[RunRow]) -> list[dict[str, Any]]:
 def integrity_message(report: IntegrityReport) -> tuple[str, str]:
     """Banner kind and text for a verification report."""
     if report.ok:
-        return "success", (
-            f"Database verified: {report.chain.entries_checked} audit entries, "
-            f"{report.rows_checked} result rows, {report.sealed_runs_checked} sealed runs. "
-            f"Chain head #{report.chain.head.seq} {report.chain.head.entry_hash[:16]}…"
+        return "success", tr(
+            "Database verified: {entries} audit entries, {rows} result rows, "
+            "{runs} sealed runs. Chain head #{seq} {hash}…",
+            entries=report.chain.entries_checked,
+            rows=report.rows_checked,
+            runs=report.sealed_runs_checked,
+            seq=report.chain.head.seq,
+            hash=report.chain.head.entry_hash[:16],
         )
     problems = []
     if not report.chain.ok:
         problems.append(
-            f"audit chain broken at entry #{report.chain.first_broken_seq}: {report.chain.reason}"
+            tr(
+                "audit chain broken at entry #{seq}: {reason}",
+                seq=report.chain.first_broken_seq,
+                reason=report.chain.reason,
+            )
         )
     problems += [f"{f.location}: {f.detail}" for f in report.findings[:5]]
     if report.sqlite_check != ["ok"]:
-        problems.append("SQLite integrity check: " + "; ".join(report.sqlite_check[:3]))
+        problems.append(
+            tr("SQLite integrity check: {result}", result="; ".join(report.sqlite_check[:3]))
+        )
     more = len(report.findings) - 5
     if more > 0:
-        problems.append(f"... and {more} more")
-    return "error", "Integrity check FAILED: " + " | ".join(problems)
+        problems.append(tr("... and {count} more", count=more))
+    return "error", tr("Integrity check FAILED: {problems}", problems=" | ".join(problems))
 
 
 class HistoryPage(Page):
@@ -63,10 +90,10 @@ class HistoryPage(Page):
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
         actions = QHBoxLayout()
-        self.verify_button = QPushButton("Verify database integrity")
+        self.verify_button = QPushButton(tr("Verify database integrity"))
         self.verify_button.setObjectName("Primary")
         self.verify_button.clicked.connect(self.verify)
-        refresh = QPushButton("Refresh")
+        refresh = QPushButton(tr("Refresh"))
         refresh.clicked.connect(self.refresh)
         actions.addWidget(self.verify_button)
         actions.addWidget(refresh)
@@ -75,12 +102,12 @@ class HistoryPage(Page):
 
         self.model = RowTableModel(
             [
-                Column("started_at", "Started (UTC)"),
-                Column("run_type", "Type"),
-                Column("status", "Status", "status"),
-                Column("sealed", "Seal"),
-                Column("target_path", "Target", "mono"),
-                Column("id", "Run ID", "mono"),
+                Column("started_at", tr("Started (UTC)")),
+                Column("run_type", tr("Type")),
+                Column("status", tr("Status"), "status"),
+                Column("sealed", tr("Seal")),
+                Column("target_path", tr("Target"), "mono"),
+                Column("id", tr("Run ID"), "mono"),
             ]
         )
         self.proxy = StatusFilterProxy("status")
@@ -94,7 +121,7 @@ class HistoryPage(Page):
         self.detail.setObjectName("Mono")
         self.detail.setReadOnly(True)
         self.detail.setPlaceholderText(
-            "Select a run to see its parameters, summary and audit trail."
+            tr("Select a run to see its parameters, summary and audit trail.")
         )
         splitter = QSplitter()
         splitter.addWidget(self.table)
@@ -126,23 +153,27 @@ class HistoryPage(Page):
         with self.context.open_database() as db:
             entries = AuditLog(db).entries(run.id)
         lines = [
-            f"Run ID: {run.id}",
-            f"Type: {run.run_type.value}",
-            f"Status: {run.status.value}",
-            f"Target: {run.target_path}",
-            f"Hash algorithms: {', '.join(a.value for a in run.hash_algorithms)}",
-            f"Started: {run.started_at}",
-            f"Finished: {run.finished_at or '–'}",
-            f"Sealed: {run.sealed_at or 'not sealed'}",
-            f"Result digest: {run.result_digest or '–'}",
+            tr("Run ID: {value}", value=run.id),
+            tr("Type: {value}", value=run_type_label(run.run_type.value)),
+            tr("Status: {value}", value=status_style(run.status.value).label),
+            tr("Target: {value}", value=run.target_path),
+            tr("Hash algorithms: {value}", value=", ".join(a.value for a in run.hash_algorithms)),
+            tr("Started: {value}", value=run.started_at),
+            tr("Finished: {value}", value=run.finished_at or "–"),
+            tr("Sealed: {value}", value=run.sealed_at or tr("not sealed")),
+            tr("Result digest: {value}", value=run.result_digest or "–"),
             "",
-            "Parameters:",
+            tr("Parameters:"),
             json.dumps(run.parameters, indent=2, ensure_ascii=False),
             "",
-            "Summary:",
+            tr("Summary:"),
             json.dumps(run.summary or {}, indent=2, ensure_ascii=False),
             "",
-            f"Audit trail ({len(entries)} entries):",
+            tr("Audit trail ({count} entries):", count=len(entries)),
         ]
-        lines += [f"  #{e.seq} {e.ts_utc} {e.event_type} by {e.actor}" for e in entries[:200]]
+        lines += [
+            "  " + tr("#{seq} {time} {event} by {actor}", seq=e.seq, time=e.ts_utc,
+                      event=e.event_type, actor=e.actor)
+            for e in entries[:200]
+        ]  # fmt: skip
         self.detail.setPlainText("\n".join(lines))

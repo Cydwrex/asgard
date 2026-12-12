@@ -5,18 +5,21 @@ from __future__ import annotations
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
-    QLabel,
     QTableView,
     QVBoxLayout,
     QWidget,
 )
 
 from asgard.gui.context import AppContext
-from asgard.gui.widgets import Card, MessageBanner, PageHeader
+from asgard.gui.i18n import tr
+from asgard.gui.widgets import MessageBanner, PageHeader
 
 
 class Page(QWidget):
-    """A page in the main stack: header, message banner, content."""
+    """A page in the main stack: header, message banner, content.
+
+    ``title`` and ``subtitle`` are English source strings, translated when shown.
+    """
 
     title = ""
     subtitle = ""
@@ -28,7 +31,7 @@ class Page(QWidget):
         self.layout_ = QVBoxLayout(self)
         self.layout_.setContentsMargins(24, 20, 24, 20)
         self.layout_.setSpacing(12)
-        self.layout_.addWidget(PageHeader(self.title, self.subtitle))
+        self.layout_.addWidget(PageHeader(tr(self.title), tr(self.subtitle)))
         self.banner = MessageBanner()
         self.layout_.addWidget(self.banner)
 
@@ -49,32 +52,3 @@ def make_table() -> QTableView:
     table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
     table.setWordWrap(False)
     return table
-
-
-class PlaceholderPage(Page):
-    """A page whose feature belongs to a later phase. It shows no fake data."""
-
-    def __init__(
-        self,
-        context: AppContext,
-        title: str,
-        subtitle: str,
-        phase: int,
-        planned: list[str],
-        parent: QWidget | None = None,
-    ) -> None:
-        self.title = title
-        self.subtitle = subtitle
-        super().__init__(context, parent)
-        card = Card(f"Not available yet (phase {phase})")
-        text = QLabel(
-            "This module is part of a later development phase and has not been built. "
-            "Nothing on this page is functional yet.\n\nPlanned:\n"
-            + "\n".join(f"  • {item}" for item in planned)
-        )
-        text.setWordWrap(True)
-        text.setObjectName("PlaceholderText")
-        card.body.addWidget(text)
-        self.layout_.addWidget(card)
-        self.layout_.addStretch(1)
-        self.phase = phase
