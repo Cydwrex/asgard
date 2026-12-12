@@ -52,7 +52,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "asgard.storage" = ["migrations/*.sql"]
-"asgard.resources" = ["fonts/*.ttf", "fonts/*.txt", "yara_rules/*.yar"]
+"asgard.resources" = ["fonts/*.ttf", "fonts/*.txt", "yara_rules/*.yar", "branding/*.png", "branding/*.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -19,6 +19,7 @@ from asgard.core.enums import HashAlgorithm, SymlinkPolicy
 from asgard.core.walker import ScanOptions
 
 APP_DIR_NAME = "Asgard"
+SUPPORTED_LANGUAGES = ("en", "tr")  # GUI languages; English is the source text
 
 
 def default_config_path() -> Path:
@@ -41,6 +42,7 @@ class Settings:
     compare_metadata_fields: tuple[str, ...] = DEFAULT_METADATA_FIELDS
     time_tolerance_ms: int = 0
     database_path: str = field(default_factory=lambda: str(default_database_path()))
+    language: str = "en"
 
     def validated(self) -> Settings:
         """Return a copy with invalid values rejected (raises ``ValueError``)."""
@@ -55,6 +57,8 @@ class Settings:
             raise ValueError("time tolerance must be zero or positive")
         if not self.database_path.strip():
             raise ValueError("database path is empty")
+        if self.language not in SUPPORTED_LANGUAGES:
+            raise ValueError(f"unsupported language: {self.language!r}")
         patterns = tuple(p.strip() for p in self.exclude_patterns if p.strip())
         return replace(self, algorithms=algos, exclude_patterns=patterns)
 

@@ -9,8 +9,10 @@ from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QSplitter, QW
 
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel
 from asgard.gui.pages.base import Page, make_table
+from asgard.gui.theme.tokens import status_style
 from asgard.gui.widgets import Card, JobProgressPanel, PathPicker
 from asgard.services.signature_service import (
     SignatureItem,
@@ -20,7 +22,7 @@ from asgard.services.signature_service import (
 )
 from asgard.storage.database import Database
 
-LIMITS_NOTE = (
+LIMITS_NOTE = N_(
     "Embedded Authenticode signatures are verified by Asgard itself, the same way on Windows "
     "and every Linux, against Microsoft's root list (mscerts). Catalog-signed Windows system "
     "files show as 'not signed'. Revocation (CRL/OCSP) is not checked, and only the first "
@@ -48,19 +50,20 @@ def signature_rows(items: list[SignatureItem]) -> list[dict[str, Any]]:
 def describe_signature(item: SignatureItem) -> str:
     """Detail text for one file."""
     r = item.result
+    dash = "–"
     lines = [
-        f"File: {item.rel_path}",
-        f"Status: {r.status.value}",
-        f"Signer: {r.signer_subject or '–'}",
-        f"Issuer: {r.issuer or '–'}",
-        f"Serial: {r.serial or '–'}",
-        f"Valid from: {r.not_before or '–'}",
-        f"Valid to: {r.not_after or '–'}",
-        f"Timestamp (countersignature): {r.countersigned_at or '–'}",
-        f"Method: {r.method}",
+        tr("File: {value}", value=item.rel_path),
+        tr("Status: {value}", value=status_style(r.status.value).label),
+        tr("Signer: {value}", value=r.signer_subject or dash),
+        tr("Issuer: {value}", value=r.issuer or dash),
+        tr("Serial: {value}", value=r.serial or dash),
+        tr("Valid from: {value}", value=r.not_before or dash),
+        tr("Valid to: {value}", value=r.not_after or dash),
+        tr("Timestamp (countersignature): {value}", value=r.countersigned_at or dash),
+        tr("Method: {value}", value=r.method),
     ]
     if r.detail:
-        lines += ["", f"Detail: {r.detail}"]
+        lines += ["", tr("Detail: {value}", value=r.detail)]
     if item.pe is not None:
         pe = item.pe
         lines += ["", f"PE: {pe.machine}, {pe.subsystem}, {'DLL' if pe.is_dll else 'EXE'}"]
@@ -76,14 +79,14 @@ class SignaturePage(Page):
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
-        card = Card("Check signatures")
-        self.path = PathPicker("File or folder with EXE/DLL files")
+        card = Card(tr("Check signatures"))
+        self.path = PathPicker(tr("File or folder with EXE/DLL files"))
         card.body.addWidget(self.path)
-        note = QLabel(LIMITS_NOTE)
+        note = QLabel(tr(LIMITS_NOTE))
         note.setWordWrap(True)
         note.setObjectName("PageSubtitle")
         card.body.addWidget(note)
-        self.run_button = QPushButton("Check signatures")
+        self.run_button = QPushButton(tr("Check signatures"))
         self.run_button.setObjectName("Primary")
         self.run_button.clicked.connect(self.start)
         card.body.addWidget(self.run_button, 0, Qt.AlignmentFlag.AlignRight)
@@ -92,7 +95,8 @@ class SignaturePage(Page):
         if not self.available:
             self.run_button.setEnabled(False)
             self.banner.show_message(
-                "warning", f"Not available on this system. {self.unavailable_reason}."
+                "warning",
+                tr("Not available on this system. {reason}.", reason=self.unavailable_reason),
             )
 
         self.progress = JobProgressPanel()
@@ -101,12 +105,12 @@ class SignaturePage(Page):
 
         self.model = RowTableModel(
             [
-                Column("rel_path", "File", "mono"),
-                Column("status", "Status", "status"),
-                Column("signer", "Signer"),
-                Column("issuer", "Issuer"),
-                Column("not_after", "Valid to"),
-                Column("version", "File version"),
+                Column("rel_path", tr("File"), "mono"),
+                Column("status", tr("Status"), "status"),
+                Column("signer", tr("Signer")),
+                Column("issuer", tr("Issuer")),
+                Column("not_after", tr("Valid to")),
+                Column("version", tr("File version")),
             ]
         )
         self.table = make_table()
@@ -117,7 +121,7 @@ class SignaturePage(Page):
         self.detail = QPlainTextEdit()
         self.detail.setObjectName("Mono")
         self.detail.setReadOnly(True)
-        self.detail.setPlaceholderText("Select a file to see certificate details.")
+        self.detail.setPlaceholderText(tr("Select a file to see certificate details."))
         splitter = QSplitter()
         splitter.addWidget(self.table)
         splitter.addWidget(self.detail)
@@ -132,7 +136,7 @@ class SignaturePage(Page):
         """Start the signature check."""
         target = self.path.path
         if not target:
-            self.banner.show_message("warning", "Choose a file or folder first.")
+            self.banner.show_message("warning", tr("Choose a file or folder first."))
             return
         options = self.context.settings.scan_options()
 
@@ -142,8 +146,8 @@ class SignaturePage(Page):
             )
 
         self.banner.hide()
-        self.progress.start("Checking signatures")
-        job = self.context.run_job("Checking signatures", work)
+        self.progress.start(tr("Checking signatures"))
+        job = self.context.run_job(tr("Checking signatures"), work)
         job.signals.progress.connect(self.progress.update_progress)
         job.signals.succeeded.connect(self.show_outcome)
         job.signals.failed.connect(lambda msg: self.banner.show_message("error", msg))
@@ -154,15 +158,16 @@ class SignaturePage(Page):
         self.model.set_rows(signature_rows(outcome.items))
         statuses: dict[str, int] = outcome.run.summary.get("statuses", {})
         if not outcome.items:
-            self.banner.show_message("info", "No EXE/DLL files were found.")
+            self.banner.show_message("info", tr("No EXE/DLL files were found."))
             return
-        text = ", ".join(f"{n} {s.replace('_', ' ')}" for s, n in sorted(statuses.items()))
+        text = ", ".join(f"{n} {status_style(s).label}" for s, n in sorted(statuses.items()))
         bad = sum(
             statuses.get(s, 0)
             for s in ("invalid_digest", "invalid", "untrusted", "unsupported", "error")
         )
         self.banner.show_message(
-            "warning" if bad else "info", f"{len(outcome.items)} files: {text}."
+            "warning" if bad else "info",
+            tr("{count} files: {details}.", count=len(outcome.items), details=text),
         )
 
     def _show_detail(self, current: QModelIndex, _previous: QModelIndex) -> None:

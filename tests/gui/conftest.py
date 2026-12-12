@@ -18,6 +18,16 @@ from asgard.gui.context import AppContext
 from asgard.gui.main_window import MainWindow
 
 
+@pytest.fixture(autouse=True)
+def english_interface() -> Iterator[None]:
+    """Each GUI test starts (and leaves the process) in English."""
+    from asgard.gui.i18n import set_language
+
+    set_language("en")
+    yield
+    set_language("en")
+
+
 @pytest.fixture
 def context(tmp_path: Path, qapp: object) -> AppContext:
     """App context with settings and database in a temporary folder."""

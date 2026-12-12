@@ -10,13 +10,15 @@ from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QSplitter, QW
 
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel
 from asgard.gui.pages.base import Page, make_table
+from asgard.gui.theme.tokens import status_style
 from asgard.gui.widgets import Card, JobProgressPanel, PathPicker
 from asgard.services.yara_service import YaraItem, YaraOutcome, YaraService, yara_available
 from asgard.storage.database import Database
 
-LIMITS_NOTE = (
+LIMITS_NOTE = N_(
     "Rules come from one .yar/.yara file or a folder of them; each file is its own namespace "
     "and 'include' is disabled, so the recorded rule-set SHA-256 covers every rule that ran. "
     "Files are read read-only and passed to YARA as bytes. Files over 256 MiB are not scanned "
@@ -54,16 +56,30 @@ def yara_rows(items: list[YaraItem]) -> list[dict[str, Any]]:
 def describe_yara(item: YaraItem) -> str:
     """Detail text for one file."""
     r = item.result
-    lines = [f"File: {item.rel_path}", f"Status: {yara_status(item).replace('_', ' ')}"]
+    lines = [
+        tr("File: {value}", value=item.rel_path),
+        tr("Status: {value}", value=status_style(yara_status(item)).label),
+    ]
     if r.error or r.skipped:
-        lines.append(f"Reason: {r.error or r.skipped}")
+        lines.append(tr("Reason: {reason}", reason=r.error or r.skipped))
     for m in r.matches:
-        lines += ["", f"Rule: {m.rule}", f"  Rule file: {m.namespace}"]
+        lines += [
+            "",
+            tr("Rule: {value}", value=m.rule),
+            "  " + tr("Rule file: {value}", value=m.namespace),
+        ]
         if m.tags:
-            lines.append(f"  Tags: {' '.join(m.tags)}")
+            lines.append("  " + tr("Tags: {value}", value=" ".join(m.tags)))
         lines += [f"  {k}: {json.dumps(v, ensure_ascii=False)}" for k, v in sorted(m.meta.items())]
         lines += [
-            f"  {s['identifier']} at offset {s['offset']} ({s['length']} bytes)" for s in m.strings
+            "  "
+            + tr(
+                "{name} at offset {offset} ({length} bytes)",
+                name=s["identifier"],
+                offset=s["offset"],
+                length=s["length"],
+            )
+            for s in m.strings
         ]
     return "\n".join(lines)
 
@@ -76,16 +92,18 @@ class YaraPage(Page):
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
-        card = Card("Scan with YARA rules")
-        self.path = PathPicker("File or folder to scan")
-        self.rules = PathPicker("Rule file (.yar/.yara) or folder of rules", read_only_hint=False)
+        card = Card(tr("Scan with YARA rules"))
+        self.path = PathPicker(tr("File or folder to scan"))
+        self.rules = PathPicker(
+            tr("Rule file (.yar/.yara) or folder of rules"), read_only_hint=False
+        )
         card.body.addWidget(self.path)
         card.body.addWidget(self.rules)
-        note = QLabel(LIMITS_NOTE)
+        note = QLabel(tr(LIMITS_NOTE))
         note.setWordWrap(True)
         note.setObjectName("PageSubtitle")
         card.body.addWidget(note)
-        self.run_button = QPushButton("Scan")
+        self.run_button = QPushButton(tr("Scan"))
         self.run_button.setObjectName("Primary")
         self.run_button.clicked.connect(self.start)
         card.body.addWidget(self.run_button, 0, Qt.AlignmentFlag.AlignRight)
@@ -95,8 +113,10 @@ class YaraPage(Page):
             self.run_button.setEnabled(False)
             self.banner.show_message(
                 "warning",
-                f"YARA is not installed; the rest of Asgard works normally. "
-                f"{self.unavailable_reason}.",
+                tr(
+                    "YARA is not installed; the rest of Asgard works normally. {reason}.",
+                    reason=self.unavailable_reason,
+                ),
             )
 
         self.progress = JobProgressPanel()
@@ -105,10 +125,10 @@ class YaraPage(Page):
 
         self.model = RowTableModel(
             [
-                Column("rel_path", "File", "mono"),
-                Column("status", "Status", "status"),
-                Column("rules", "Matched rules"),
-                Column("tags", "Tags"),
+                Column("rel_path", tr("File"), "mono"),
+                Column("status", tr("Status"), "status"),
+                Column("rules", tr("Matched rules")),
+                Column("tags", tr("Tags")),
             ]
         )
         self.table = make_table()
@@ -120,7 +140,7 @@ class YaraPage(Page):
         self.detail = QPlainTextEdit()
         self.detail.setObjectName("Mono")
         self.detail.setReadOnly(True)
-        self.detail.setPlaceholderText("Select a file to see matched rules and strings.")
+        self.detail.setPlaceholderText(tr("Select a file to see matched rules and strings."))
         splitter = QSplitter()
         splitter.addWidget(self.table)
         splitter.addWidget(self.detail)
@@ -135,7 +155,9 @@ class YaraPage(Page):
         """Start the scan."""
         target, rules = self.path.path, self.rules.path
         if not target or not rules:
-            self.banner.show_message("warning", "Choose what to scan and a rule file or folder.")
+            self.banner.show_message(
+                "warning", tr("Choose what to scan and a rule file or folder.")
+            )
             return
         options = self.context.settings.scan_options()
 
@@ -145,8 +167,8 @@ class YaraPage(Page):
             )
 
         self.banner.hide()
-        self.progress.start("Scanning with YARA")
-        job = self.context.run_job("Scanning with YARA", work)
+        self.progress.start(tr("Scanning with YARA"))
+        job = self.context.run_job(tr("Scanning with YARA"), work)
         job.signals.progress.connect(self.progress.update_progress)
         job.signals.succeeded.connect(self.show_outcome)
         job.signals.failed.connect(lambda msg: self.banner.show_message("error", msg))
@@ -156,15 +178,21 @@ class YaraPage(Page):
         """Show results and a summary line."""
         self.model.set_rows(yara_rows(outcome.items))
         s = outcome.run.summary
-        text = (
-            f"{s.get('scanned', 0)} files scanned with {outcome.rules.rule_count} rules: "
-            f"{s.get('matched_files', 0)} with matches ({s.get('matches', 0)} matches)"
+        text = tr(
+            "{scanned} files scanned with {rules} rules: {matched} with matches "
+            "({matches} matches)",
+            scanned=s.get("scanned", 0),
+            rules=outcome.rules.rule_count,
+            matched=s.get("matched_files", 0),
+            matches=s.get("matches", 0),
         )
         problems = s.get("errors", 0) + s.get("skipped", 0)
         if problems:
-            text += f", {problems} not scanned"
+            text += ", " + tr("{count} not scanned", count=problems)
         level = "warning" if s.get("matched_files") or s.get("errors") else "info"
-        self.banner.show_message(level, f"{text}. Rule set {outcome.rules.sha256[:16]}….")
+        self.banner.show_message(
+            level, tr("{text}. Rule set {hash}….", text=text, hash=outcome.rules.sha256[:16])
+        )
 
     def _show_detail(self, current: QModelIndex, _previous: QModelIndex) -> None:
         row = current.data(ROW_ROLE) if current.isValid() else None

@@ -8,7 +8,7 @@ from pytestqt.qtbot import QtBot
 
 from asgard.core.enums import ChangeType
 from asgard.gui.context import AppContext
-from asgard.gui.main_window import PAGE_NAMES, MainWindow
+from asgard.gui.main_window import MainWindow
 from asgard.gui.pages.dashboard import DashboardPage
 from asgard.gui.pages.file_integrity import FileIntegrityPage
 from asgard.gui.pages.metadata import MetadataPage
@@ -17,7 +17,7 @@ JOB_TIMEOUT = 20_000
 
 
 def _integrity(window: MainWindow) -> FileIntegrityPage:
-    window.nav.setCurrentRow(PAGE_NAMES.index("File Integrity"))
+    window.open_page("File Integrity")
     page = window.page("File Integrity")
     assert isinstance(page, FileIntegrityPage)
     return page
@@ -58,7 +58,7 @@ def test_baseline_compare_flow(
     page.table.selectRow(0)
     assert "content_sha256" in page.detail.toPlainText()
 
-    window.nav.setCurrentRow(PAGE_NAMES.index("Dashboard"))
+    window.open_page("Dashboard")
     dashboard = window.page("Dashboard")
     assert isinstance(dashboard, DashboardPage)
     assert dashboard.chart_view.isVisibleTo(dashboard)
@@ -114,7 +114,7 @@ def test_form_validation(window: MainWindow, context: AppContext) -> None:
 def test_metadata_page(
     qtbot: QtBot, window: MainWindow, context: AppContext, sample_tree: Path
 ) -> None:
-    window.nav.setCurrentRow(PAGE_NAMES.index("Metadata Analysis"))
+    window.open_page("Metadata Analysis")
     page = window.page("Metadata Analysis")
     assert isinstance(page, MetadataPage)
     page.path.set_path(str(sample_tree))

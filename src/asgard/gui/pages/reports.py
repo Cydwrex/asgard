@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidg
 from asgard.core.enums import ReportFormat
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.i18n import tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel
 from asgard.gui.pages.base import Page, make_table
 from asgard.gui.pages.history import run_rows
@@ -53,21 +54,23 @@ class ReportsPage(Page):
 
     def __init__(self, context: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
-        generate = Card("Generate a report")
+        generate = Card(tr("Generate a report"))
         hint = QLabel(
-            "Select a finished analysis. The run is integrity-checked before the report is "
-            "written; the report contains the audit timeline and the current chain head."
+            tr(
+                "Select a finished analysis. The run is integrity-checked before the report is "
+                "written; the report contains the audit timeline and the current chain head."
+            )
         )
         hint.setWordWrap(True)
         hint.setObjectName("PageSubtitle")
         generate.body.addWidget(hint)
         self.runs_model = RowTableModel(
             [
-                Column("started_at", "Started (UTC)"),
-                Column("run_type", "Type"),
-                Column("status", "Status", "status"),
-                Column("target_path", "Target", "mono"),
-                Column("id", "Run ID", "mono"),
+                Column("started_at", tr("Started (UTC)")),
+                Column("run_type", tr("Type")),
+                Column("status", tr("Status"), "status"),
+                Column("target_path", tr("Target"), "mono"),
+                Column("id", tr("Run ID"), "mono"),
             ]
         )
         self.runs_table = make_table()
@@ -85,26 +88,26 @@ class ReportsPage(Page):
             self.format_boxes[fmt] = box
             options.addWidget(box)
         options.addSpacing(12)
-        options.addWidget(QLabel("Save to"))
-        self.out_dir = PathPicker("Folder for report files", allow_file=False,
+        options.addWidget(QLabel(tr("Save to")))
+        self.out_dir = PathPicker(tr("Folder for report files"), allow_file=False,
                                   read_only_hint=False)  # fmt: skip
         self.out_dir.set_path(default_report_dir())
         options.addWidget(self.out_dir, 1)
-        self.generate_button = QPushButton("Generate")
+        self.generate_button = QPushButton(tr("Generate"))
         self.generate_button.setObjectName("Primary")
         self.generate_button.clicked.connect(self.generate)
         options.addWidget(self.generate_button)
         generate.body.addLayout(options)
         self.layout_.addWidget(generate, 3)
 
-        history = Card("Generated reports")
+        history = Card(tr("Generated reports"))
         self.reports_model = RowTableModel(
             [
-                Column("generated_at", "Generated (UTC)"),
-                Column("format", "Format"),
-                Column("file_path", "File", "mono"),
+                Column("generated_at", tr("Generated (UTC)")),
+                Column("format", tr("Format")),
+                Column("file_path", tr("File"), "mono"),
                 Column("file_sha256", "SHA-256", "mono"),
-                Column("run_id", "Run ID", "mono"),
+                Column("run_id", tr("Run ID"), "mono"),
             ]
         )
         self.reports_table = make_table()
@@ -116,10 +119,10 @@ class ReportsPage(Page):
         history.body.addWidget(self.reports_table, 1)
         actions = QHBoxLayout()
         actions.addStretch(1)
-        self.verify_button = QPushButton("Verify file")
+        self.verify_button = QPushButton(tr("Verify file"))
         self.verify_button.setEnabled(False)
         self.verify_button.clicked.connect(self.verify_selected)
-        self.open_button = QPushButton("Open folder")
+        self.open_button = QPushButton(tr("Open folder"))
         self.open_button.setEnabled(False)
         self.open_button.clicked.connect(self._open_folder)
         actions.addWidget(self.verify_button)
@@ -159,27 +162,28 @@ class ReportsPage(Page):
         formats = self.selected_formats()
         folder = self.out_dir.path
         if run_id is None:
-            self.banner.show_message("warning", "Select an analysis to report on.")
+            self.banner.show_message("warning", tr("Select an analysis to report on."))
             return
         if not formats:
-            self.banner.show_message("warning", "Tick at least one format.")
+            self.banner.show_message("warning", tr("Tick at least one format."))
             return
         if not folder:
-            self.banner.show_message("warning", "Choose a folder for the report files.")
+            self.banner.show_message("warning", tr("Choose a folder for the report files."))
             return
 
         def work(db: Database, _cancel: CancellationToken, _progress: Any) -> list[ExportedReport]:
             return ReportService(db).export(run_id, formats, folder)
 
         self.banner.hide()
-        job = self.context.run_job("Generating report", work)
+        job = self.context.run_job(tr("Generating report"), work)
         job.signals.succeeded.connect(self._exported)
         job.signals.failed.connect(lambda msg: self.banner.show_message("error", msg))
 
     def _exported(self, written: list[ExportedReport]) -> None:
         names = ", ".join(os.path.basename(w.path) for w in written)
         self.banner.show_message(
-            "success", f"Saved {names} in {os.path.dirname(written[0].path)}."
+            "success",
+            tr("Saved {names} in {folder}.", names=names, folder=os.path.dirname(written[0].path)),
         )
 
     def selected_report(self) -> ReportRow | None:

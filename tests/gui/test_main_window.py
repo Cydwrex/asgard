@@ -4,34 +4,82 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 
 from asgard.config.settings import Settings, SettingsStore
+from asgard.gui import i18n
 from asgard.gui.context import AppContext
-from asgard.gui.main_window import PAGE_NAMES, MainWindow
-from asgard.gui.pages.base import PlaceholderPage
+from asgard.gui.main_window import NAV_PAGES, PAGE_NAMES, MainWindow, WindowManager
+from asgard.gui.pages.about import AboutPage
+from asgard.gui.pages.dashboard import DashboardPage
 from asgard.gui.pages.history import HistoryPage
 from asgard.gui.pages.settings import SettingsPage
 from asgard.gui.theme.tokens import COLORS, STATUS_STYLES, contrast_ratio
 
 
-def test_all_ten_pages_are_reachable(window: MainWindow) -> None:
-    assert len(PAGE_NAMES) == 10
-    for row, name in enumerate(PAGE_NAMES):
-        window.nav.setCurrentRow(row)
+def test_sidebar_reaches_every_module_page(window: MainWindow) -> None:
+    assert len(NAV_PAGES) == 9
+    assert "Settings" not in NAV_PAGES and "About" not in NAV_PAGES
+    for name in NAV_PAGES:
+        window.nav.setCurrentRow(window._nav_rows[name])
         assert window.stack.currentWidget() is window.page(name)
+        assert window.current_page_name() == name
+
+
+def test_section_headings_cannot_be_selected(window: MainWindow) -> None:
+    headings = [
+        window.nav.item(row)
+        for row in range(window.nav.count())
+        if row not in window._nav_rows.values()
+    ]
+    assert [h.text() for h in headings] == ["ANALYSIS", "RECORDS"]
+    assert all(not h.flags() & Qt.ItemFlag.ItemIsSelectable for h in headings)
+
+
+def test_settings_and_about_open_from_the_top_bar(window: MainWindow) -> None:
+    window.settings_button.click()
+    assert window.current_page_name() == "Settings"
+    assert window.settings_button.isChecked() and not window.about_button.isChecked()
+    assert not window.nav.selectedItems()  # nothing in the sidebar is highlighted
+    window.about_button.click()
+    assert isinstance(window.stack.currentWidget(), AboutPage)
+    assert window.about_button.isChecked() and not window.settings_button.isChecked()
+    window.nav.setCurrentRow(window._nav_rows["Reports"])
+    assert window.current_page_name() == "Reports"
+    assert not window.about_button.isChecked()
+
+
+def test_lab_notice_is_gone_from_the_sidebar(window: MainWindow) -> None:
+    texts = [label.text() for label in window.findChildren(QLabel)]
+    assert not [t for t in texts if "Education / lab use" in t]
+
+
+def test_window_has_the_logo_icon(window: MainWindow) -> None:
+    assert not window.windowIcon().isNull()
+
+
+def test_dashboard_shortcuts_open_their_pages(window: MainWindow) -> None:
+    dashboard = window.page("Dashboard")
+    assert isinstance(dashboard, DashboardPage)
+    dashboard.quick_actions["Evidence Analysis"].click()
+    assert window.current_page_name() == "Evidence Analysis"
+    window.show_page(0)
+    dashboard.tiles["YARA Scanner"].click()
+    assert window.current_page_name() == "YARA Scanner"
+    assert len(dashboard.tiles) == 6
 
 
 def test_every_page_is_built(window: MainWindow) -> None:
-    """Phase 7 built the last placeholder (YARA); no page fakes a feature."""
-    assert not [p for p in window.pages if isinstance(p, PlaceholderPage)]
+    assert len(window.pages) == len(PAGE_NAMES) == 11
     assert window.yara_label.text() in {"YARA: available", "YARA: not installed"}
 
 
 def test_settings_roundtrip(window: MainWindow, context: AppContext) -> None:
     page = window.page("Settings")
     assert isinstance(page, SettingsPage)
-    window.nav.setCurrentRow(PAGE_NAMES.index("Settings"))
+    window.open_page("Settings")
     page.algo_boxes["sha512"].setChecked(False)
     page.excludes.setPlainText("*.tmp\n\nnode_modules\n")
     page.tolerance.setValue(2000)
@@ -65,7 +113,7 @@ def test_broken_settings_file_falls_back_to_defaults(tmp_path: Path) -> None:
 def test_history_verify_on_empty_database(window: MainWindow) -> None:
     page = window.page("Analysis History")
     assert isinstance(page, HistoryPage)
-    window.nav.setCurrentRow(PAGE_NAMES.index("Analysis History"))
+    window.open_page("Analysis History")
     page.verify()
     assert page.banner.kind == "success"
     assert "Database verified" in page.banner.label.text()
@@ -90,7 +138,7 @@ def test_show_page_keeps_navigation_in_sync(window: MainWindow) -> None:
     """Switching pages from code also moves the navigation highlight."""
     index = PAGE_NAMES.index("Analysis History")
     window.show_page(index)
-    assert window.nav.currentRow() == index
+    assert window.nav.currentRow() == window._nav_rows["Analysis History"]
     assert window.stack.currentIndex() == index
 
 
@@ -130,3 +178,48 @@ def test_bundled_fonts_are_registered(window: MainWindow) -> None:
 
     families = set(QFontDatabase.families())
     assert {"Inter", "JetBrains Mono"} <= families
+
+
+def test_language_switch_rebuilds_the_window_in_turkish(qtbot: QtBot, context: AppContext) -> None:
+    manager = WindowManager(context.store)
+    first = manager.window
+    assert first is not None
+    first.show()
+    assert first.settings_button.text() == "Settings"
+    page = first.page("Settings")
+    assert isinstance(page, SettingsPage)
+    first.open_page("Settings")
+    page.language_combo.setCurrentIndex(page.language_combo.findData("tr"))
+    page.save()
+    qtbot.waitUntil(lambda: manager.window is not first, timeout=5_000)
+    second = manager.window
+    assert second is not None
+    qtbot.addWidget(second)
+    assert i18n.current_language() == "tr"
+    assert second.settings_button.text() == "Ayarlar"
+    assert second.about_button.text() == "Hakkında"
+    assert second.current_page_name() == "Settings"
+    assert second.nav.item(0).text() == "Gösterge Paneli"
+    assert SettingsStore(context.store.path).load().language == "tr"
+    assert second.isVisible()
+    second.setFocus()
+    second.page("Settings").setFocus()
+    qtbot.wait(50)
+    assert second.current_page_name() == "Settings"  # focus does not jump to the sidebar
+
+
+def test_settings_keep_language_when_restoring_defaults(window: MainWindow) -> None:
+    page = window.page("Settings")
+    assert isinstance(page, SettingsPage)
+    page.refresh()
+    page.language_combo.setCurrentIndex(page.language_combo.findData("tr"))
+    page.restore_defaults()
+    assert page.language_combo.currentData() == "tr"
+
+
+def test_unknown_language_in_settings_file_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text('{"language": "xx"}', encoding="utf-8")
+    store = SettingsStore(path)
+    assert store.load().language == "en"
+    assert store.load_error

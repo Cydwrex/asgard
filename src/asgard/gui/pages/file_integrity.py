@@ -24,6 +24,7 @@ from asgard.core.diff_engine import ChangeItem, ComparisonResult
 from asgard.core.enums import ChangeType, RunStatus
 from asgard.core.progress import CancellationToken, ProgressEvent
 from asgard.gui.context import AppContext
+from asgard.gui.i18n import tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel, StatusFilterProxy
 from asgard.gui.pages.base import Page, make_table
 from asgard.gui.theme.tokens import status_style
@@ -63,28 +64,49 @@ def change_rows(result: ComparisonResult) -> list[dict[str, Any]]:
     ]
 
 
-def describe_item(item: ChangeItem) -> str:
-    """Multi-line detail text for the side panel."""
-    lines = [f"Path: {item.rel_path}", f"Result: {badge_text(item.change_type.value)}"]
+def describe_item(item: ChangeItem, sides: tuple[str, str] | None = None) -> str:
+    """Multi-line detail text for the side panel.
+
+    ``sides`` names the old and new side (default: Baseline / Current).
+    """
+    old_side, new_side = sides or (tr("Baseline"), tr("Current"))
+    lines = [
+        tr("Path: {path}", path=item.rel_path),
+        tr("Result: {result}", result=badge_text(item.change_type.value)),
+    ]
     if item.reason:
-        lines.append(f"Reason: {item.reason}")
-    for label, record in (("Baseline", item.old), ("Current", item.new)):
+        lines.append(tr("Reason: {reason}", reason=item.reason))
+    for label, record in ((old_side, item.old), (new_side, item.new)):
         lines.append("")
         if record is None:
-            lines.append(f"{label}: not present")
+            lines.append(tr("{side}: not present", side=label))
             continue
-        lines.append(f"{label}: {record.entry_type.value}, read status {record.read_status.value}")
+        lines.append(
+            tr(
+                "{side}: {kind}, read status {status}",
+                side=label,
+                kind=record.entry_type.value,
+                status=record.read_status.value,
+            )
+        )
         if record.metadata is not None:
-            lines.append(f"  size: {record.metadata.size}")
+            lines.append("  " + tr("size: {size}", size=record.metadata.size))
         for algo, digest in record.hashes.items():
             lines.append(f"  {algo.value}: {digest}")
         if record.error_code:
-            lines.append(f"  error: {record.error_code} {record.error_message or ''}")
+            lines.append(
+                "  " + tr("error: {code} {message}", code=record.error_code,
+                          message=record.error_message or "")
+            )  # fmt: skip
     if item.changes:
-        lines += ["", "Differences:"]
+        lines += ["", tr("Differences:")]
         lines += [f"  {c.name}: {c.old!r} -> {c.new!r}" for c in item.changes]
     if item.skipped_fields:
-        lines += ["", "Not compared (unsupported on one side): " + ", ".join(item.skipped_fields)]
+        lines += [
+            "",
+            tr("Not compared (unsupported on one side): {fields}",
+               fields=", ".join(item.skipped_fields)),
+        ]  # fmt: skip
     return "\n".join(lines)
 
 
@@ -116,29 +138,29 @@ class FileIntegrityPage(Page):
     # ------------------------------------------------------------------ build
 
     def _build_baseline_card(self) -> Card:
-        card = Card("Create baseline")
+        card = Card(tr("Create baseline"))
         form = QFormLayout()
-        self.baseline_path = PathPicker("Folder or file to record")
+        self.baseline_path = PathPicker(tr("Folder or file to record"))
         self.baseline_name = QLineEdit()
-        self.baseline_name.setPlaceholderText("e.g. before-update")
-        form.addRow("Location", self.baseline_path)
-        form.addRow("Name", self.baseline_name)
+        self.baseline_name.setPlaceholderText(tr("e.g. before-update"))
+        form.addRow(tr("Location"), self.baseline_path)
+        form.addRow(tr("Name"), self.baseline_name)
         card.body.addLayout(form)
-        self.create_button = QPushButton("Create baseline")
+        self.create_button = QPushButton(tr("Create baseline"))
         self.create_button.setObjectName("Primary")
         self.create_button.clicked.connect(self.start_baseline)
         card.body.addWidget(self.create_button, 0, Qt.AlignmentFlag.AlignRight)
         return card
 
     def _build_compare_card(self) -> Card:
-        card = Card("Compare with baseline")
+        card = Card(tr("Compare with baseline"))
         form = QFormLayout()
         self.baseline_combo = QComboBox()
-        self.compare_path = PathPicker("Leave empty to rescan the baseline location")
-        form.addRow("Baseline", self.baseline_combo)
-        form.addRow("Location", self.compare_path)
+        self.compare_path = PathPicker(tr("Leave empty to rescan the baseline location"))
+        form.addRow(tr("Baseline"), self.baseline_combo)
+        form.addRow(tr("Location"), self.compare_path)
         card.body.addLayout(form)
-        self.compare_button = QPushButton("Compare")
+        self.compare_button = QPushButton(tr("Compare"))
         self.compare_button.setObjectName("Primary")
         self.compare_button.clicked.connect(self.start_compare)
         card.body.addWidget(self.compare_button, 0, Qt.AlignmentFlag.AlignRight)
@@ -147,7 +169,7 @@ class FileIntegrityPage(Page):
     def _build_results(self) -> QWidget:
         card = Card()
         header = QHBoxLayout()
-        title = QLabel("Results")
+        title = QLabel(tr("Results"))
         title.setObjectName("SectionTitle")
         self.run_badge = StatusBadge()
         self.run_label = QLabel()
@@ -169,7 +191,7 @@ class FileIntegrityPage(Page):
             self.filter_buttons[change] = button
             filters.addWidget(button)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Filter by path")
+        self.search.setPlaceholderText(tr("Filter by path"))
         self.proxy = StatusFilterProxy("change_type")
         self.search.textChanged.connect(self.proxy.set_text)
         filters.addWidget(self.search, 1)
@@ -177,12 +199,12 @@ class FileIntegrityPage(Page):
 
         self.model = RowTableModel(
             [
-                Column("rel_path", "Path", "mono"),
-                Column("change_type", "Result", "status"),
-                Column("old_size", "Size before", "number"),
-                Column("new_size", "Size after", "number"),
-                Column("fields", "Changed"),
-                Column("reason", "Note"),
+                Column("rel_path", tr("Path"), "mono"),
+                Column("change_type", tr("Result"), "status"),
+                Column("old_size", tr("Size before"), "number"),
+                Column("new_size", tr("Size after"), "number"),
+                Column("fields", tr("Changed")),
+                Column("reason", tr("Note")),
             ]
         )
         self.proxy.setSourceModel(self.model)
@@ -195,7 +217,7 @@ class FileIntegrityPage(Page):
         self.detail = QPlainTextEdit()
         self.detail.setObjectName("Mono")
         self.detail.setReadOnly(True)
-        self.detail.setPlaceholderText("Select a row to see hashes and differences.")
+        self.detail.setPlaceholderText(tr("Select a row to see hashes and differences."))
 
         splitter = QSplitter()
         splitter.addWidget(self.table)
@@ -256,13 +278,13 @@ class FileIntegrityPage(Page):
         """Validate the form and start a baseline job."""
         path, name = self.baseline_path.path, self.baseline_name.text().strip()
         if not path or not name:
-            self.banner.show_message("warning", "Choose a location and enter a baseline name.")
+            self.banner.show_message("warning", tr("Choose a location and enter a baseline name."))
             return
 
         def work(db: Database, cancel: CancellationToken, progress: Any) -> BaselineOutcome:
             return self._service(db).create_baseline(path, name, cancel=cancel, progress=progress)
 
-        self._run(f"Creating baseline '{name}'", work, self._baseline_done)
+        self._run(tr("Creating baseline '{name}'", name=name), work, self._baseline_done)
 
     def _baseline_done(self, outcome: BaselineOutcome) -> None:
         status = outcome.run.status
@@ -270,20 +292,28 @@ class FileIntegrityPage(Page):
         if status is RunStatus.CANCELLED:
             self.banner.show_message(
                 "warning",
-                "Baseline cancelled. The partial scan was recorded and sealed but cannot be "
-                "used as a baseline.",
+                tr(
+                    "Baseline cancelled. The partial scan was recorded and sealed but cannot be "
+                    "used as a baseline."
+                ),
             )
         elif status is RunStatus.COMPLETED_WITH_ERRORS:
             self.banner.show_message(
                 "warning",
-                f"Baseline saved, but {summary.get('errors', 0)} entries could not be read. "
-                "They are stored as errors and will be reported as such when comparing.",
+                tr(
+                    "Baseline saved, but {count} entries could not be read. "
+                    "They are stored as errors and will be reported as such when comparing.",
+                    count=summary.get("errors", 0),
+                ),
             )
         else:
             self.banner.show_message(
                 "success",
-                f"Baseline saved: {summary.get('files', 0)} files, "
-                f"{summary.get('directories', 0)} folders.",
+                tr(
+                    "Baseline saved: {files} files, {folders} folders.",
+                    files=summary.get("files", 0),
+                    folders=summary.get("directories", 0),
+                ),
             )
         self.refresh()
         if outcome.baseline_id is not None:
@@ -295,7 +325,7 @@ class FileIntegrityPage(Page):
         """Start comparing the selected baseline."""
         baseline_run_id = self.baseline_combo.currentData()
         if baseline_run_id is None:
-            self.banner.show_message("warning", "Create a baseline first.")
+            self.banner.show_message("warning", tr("Create a baseline first."))
             return
         root = self.compare_path.path or None
 
@@ -304,15 +334,15 @@ class FileIntegrityPage(Page):
                 baseline_run_id, root, cancel=cancel, progress=progress
             )
 
-        self._run("Comparing with baseline", work, self.show_comparison)
+        self._run(tr("Comparing with baseline"), work, self.show_comparison)
 
     def show_comparison(self, outcome: CompareOutcome) -> None:
         """Display a comparison outcome."""
         self.run_badge.set_status(outcome.run.status.value)
-        self.run_label.setText(f"run {outcome.run.run_id}")
+        self.run_label.setText(tr("run {id}", id=outcome.run.run_id))
         if outcome.comparison is None:
             self.model.set_rows([])
-            self.banner.show_message("warning", "Comparison cancelled; no results to show.")
+            self.banner.show_message("warning", tr("Comparison cancelled; no results to show."))
             return
         self.model.set_rows(change_rows(outcome.comparison))
         for change, button in self.filter_buttons.items():
@@ -321,13 +351,16 @@ class FileIntegrityPage(Page):
         if errors:
             self.banner.show_message(
                 "warning",
-                f"{errors} entries could not be compared (unreadable or not listable). "
-                "They are shown as Error, not as unchanged.",
+                tr(
+                    "{count} entries could not be compared (unreadable or not listable). "
+                    "They are shown as Error, not as unchanged.",
+                    count=errors,
+                ),
             )
         elif outcome.comparison.has_differences:
-            self.banner.show_message("info", "Differences found. Select a row for details.")
+            self.banner.show_message("info", tr("Differences found. Select a row for details."))
         else:
-            self.banner.show_message("success", "No differences from the baseline.")
+            self.banner.show_message("success", tr("No differences from the baseline."))
 
     def _show_detail(self, current: QModelIndex, _previous: QModelIndex) -> None:
         row = current.data(ROW_ROLE) if current.isValid() else None

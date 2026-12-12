@@ -1,4 +1,4 @@
-"""Design tokens from the phase 1 design system.
+"""Design tokens: light theme built on the Asgard logo's navy (#000060) and white.
 
 Colour never carries meaning alone: every status has a colour, a symbol and a
 text label. Contrast of every pair is checked by the test suite (WCAG AA:
@@ -9,16 +9,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from asgard.gui.i18n import tr
+
 COLORS: dict[str, str] = {
-    "bg.base": "#0E1116",
-    "bg.surface": "#161B22",
-    "bg.elevated": "#1F2630",
-    "border": "#2D3540",
-    "text.primary": "#E6EAF0",
-    "text.secondary": "#98A2B3",
-    "text.on_accent": "#0E1116",
-    "accent": "#4C8DFF",
-    "accent.hover": "#6FA3FF",
+    "bg.base": "#F3F5FA",
+    "bg.surface": "#FFFFFF",
+    "bg.elevated": "#E8ECF6",
+    "border": "#D3D9E8",
+    "text.primary": "#0B1035",
+    "text.secondary": "#4A5372",
+    "text.on_accent": "#FFFFFF",
+    "accent": "#000060",
+    "accent.hover": "#1C2490",
+    "accent.soft": "#E6E9FA",
+    # navy sidebar and hero band
+    "brand": "#000060",
+    "brand.raised": "#14147A",
+    "brand.text": "#C3C8EE",
+    "brand.muted": "#8E95CF",
+    "brand.highlight": "#8FA8FF",
 }
 
 FONT_UI = '"Inter", "Segoe UI", "Ubuntu", "Noto Sans", "DejaVu Sans", sans-serif'
@@ -39,44 +48,50 @@ class StatusStyle:
 
 STATUS_STYLES: dict[str, StatusStyle] = {
     # change types
-    "added": StatusStyle("Added", "#3FB950", "+"),
-    "modified": StatusStyle("Modified", "#E3B341", "✎"),
-    "deleted": StatusStyle("Deleted", "#F85149", "−"),
-    "metadata_changed": StatusStyle("Metadata Changed", "#A371F7", "◆"),
-    "unchanged": StatusStyle("Unchanged", "#8B949E", "✓"),
-    "error": StatusStyle("Error", "#F778BA", "!"),
+    "added": StatusStyle("Added", "#116B2E", "+"),
+    "modified": StatusStyle("Modified", "#8A5300", "✎"),
+    "deleted": StatusStyle("Deleted", "#B4232C", "−"),
+    "metadata_changed": StatusStyle("Metadata Changed", "#6A35C2", "◆"),
+    "unchanged": StatusStyle("Unchanged", "#545D74", "✓"),
+    "error": StatusStyle("Error", "#A3195F", "!"),
     # run statuses
-    "running": StatusStyle("Running", "#4C8DFF", "▶"),
-    "completed": StatusStyle("Completed", "#3FB950", "✓"),
-    "completed_with_errors": StatusStyle("Completed with errors", "#E3B341", "!"),
-    "cancelled": StatusStyle("Cancelled", "#8B949E", "■"),
-    "failed": StatusStyle("Failed", "#F85149", "✕"),
+    "running": StatusStyle("Running", "#1F45C4", "▶"),
+    "completed": StatusStyle("Completed", "#116B2E", "✓"),
+    "completed_with_errors": StatusStyle("Completed with errors", "#8A5300", "!"),
+    "cancelled": StatusStyle("Cancelled", "#545D74", "■"),
+    "failed": StatusStyle("Failed", "#B4232C", "✕"),
     # integrity
-    "verified": StatusStyle("Verified", "#3FB950", "✓"),
-    "mismatch": StatusStyle("Mismatch", "#F85149", "✕"),
-    "incomplete": StatusStyle("Incomplete", "#E3B341", "!"),
+    "verified": StatusStyle("Verified", "#116B2E", "✓"),
+    "mismatch": StatusStyle("Mismatch", "#B4232C", "✕"),
+    "incomplete": StatusStyle("Incomplete", "#8A5300", "!"),
     # signatures
-    "valid": StatusStyle("Valid", "#3FB950", "✓"),
-    "not_signed": StatusStyle("Not signed", "#8B949E", "○"),
-    "invalid_digest": StatusStyle("Modified after signing", "#F85149", "✕"),
-    "untrusted": StatusStyle("Untrusted", "#E3B341", "!"),
-    "invalid": StatusStyle("Invalid", "#F85149", "✕"),
-    "unsupported": StatusStyle("Unsupported", "#E3B341", "?"),
-    "not_pe": StatusStyle("Not a PE file", "#8B949E", "•"),
+    "valid": StatusStyle("Valid", "#116B2E", "✓"),
+    "not_signed": StatusStyle("Not signed", "#545D74", "○"),
+    "invalid_digest": StatusStyle("Modified after signing", "#B4232C", "✕"),
+    "untrusted": StatusStyle("Untrusted", "#8A5300", "!"),
+    "invalid": StatusStyle("Invalid", "#B4232C", "✕"),
+    "unsupported": StatusStyle("Unsupported", "#8A5300", "?"),
+    "not_pe": StatusStyle("Not a PE file", "#545D74", "•"),
     # YARA
-    "matched": StatusStyle("Rule matched", "#E3B341", "!"),
-    "no_match": StatusStyle("No match", "#8B949E", "○"),
-    "not_scanned": StatusStyle("Not scanned", "#8B949E", "↷"),
+    "matched": StatusStyle("Rule matched", "#8A5300", "!"),
+    "no_match": StatusStyle("No match", "#545D74", "○"),
+    "not_scanned": StatusStyle("Not scanned", "#545D74", "↷"),
     # read status
-    "ok": StatusStyle("OK", "#3FB950", "✓"),
-    "skipped_symlink": StatusStyle("Skipped (link)", "#8B949E", "↷"),
-    "skipped_special": StatusStyle("Skipped (special)", "#8B949E", "↷"),
+    "ok": StatusStyle("OK", "#116B2E", "✓"),
+    "skipped_symlink": StatusStyle("Skipped (link)", "#545D74", "↷"),
+    "skipped_special": StatusStyle("Skipped (special)", "#545D74", "↷"),
 }
 
 
 def status_style(key: str) -> StatusStyle:
-    """Style for a status value; unknown values get a neutral style with their own name."""
-    return STATUS_STYLES.get(key, StatusStyle(key.replace("_", " ").title(), "#98A2B3", "•"))
+    """Style for a status value with its label in the active language.
+
+    Unknown values get a neutral style with their own name.
+    """
+    style = STATUS_STYLES.get(key)
+    if style is None:
+        return StatusStyle(key.replace("_", " ").title(), "#545D74", "•")
+    return StatusStyle(tr(style.label), style.color, style.symbol)
 
 
 def _channel(value: int) -> float:
