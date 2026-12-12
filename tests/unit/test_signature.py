@@ -91,6 +91,8 @@ def _add_legacy_countersignature(
     tsa_asn1 = asn1_x509.Certificate.load(tsa.public_bytes(serialization.Encoding.DER))
     attrs = cms.CMSAttributes(
         [
+            # Real Authenticode countersignatures carry contentType "data" (signify needs it).
+            {"type": "content_type", "values": ["data"]},
             {"type": "signing_time", "values": [cms.Time({"utc_time": signed_at})]},
             {"type": "message_digest", "values": [hashlib.sha256(covered).digest()]},
         ]
@@ -334,7 +336,7 @@ _SIGNIFY_STATUS = {
 }
 
 
-def _signify_status(path: Path, trusted: bool) -> str:
+def _signify_status(path: Path, trusted: bool) -> tuple[str, str]:
     from signify.authenticode.signed_file import SignedPEFile
     from signify.exceptions import SignedPEParseError
     from signify.x509 import Certificate, CertificateStore
@@ -346,10 +348,22 @@ def _signify_status(path: Path, trusted: bool) -> str:
         )
     with path.open("rb") as handle:
         try:
-            result, _error = SignedPEFile(handle).explain_verify(**kwargs)
+            result, error = SignedPEFile(handle).explain_verify(**kwargs)
         except SignedPEParseError:
-            return "not_pe"
-    return _SIGNIFY_STATUS.get(result.name, f"signify:{result.name}")
+            return "not_pe", ""
+    return _SIGNIFY_STATUS.get(result.name, f"signify:{result.name}"), repr(error)
+
+
+def _agrees(ours: str, theirs: str) -> bool:
+    """Equal verdicts, or the one documented policy difference.
+
+    signify rejects a whole signature whose time stamp does not verify
+    (COUNTERSIGNER_ERROR); Asgard ignores such a time stamp and checks the
+    certificates at the current time instead. Neither reports ``valid``.
+    """
+    if theirs == "signify:COUNTERSIGNER_ERROR":
+        return ours in {"untrusted", "invalid"}
+    return ours == theirs
 
 
 def _windows_samples() -> list[Path]:
@@ -380,14 +394,16 @@ def test_cross_check_with_signify(tmp_path: Path) -> None:
     for trusted in (True, False):
         for path in samples:
             ours = _checker(trusted).check(str(path))
-            theirs = _signify_status(path, trusted)
-            if ours.status.value != theirs:
-                differences.append((path.name, trusted, ours.status.value, theirs, ours.detail))
+            theirs, why = _signify_status(path, trusted)
+            if not _agrees(ours.status.value, theirs):
+                differences.append(
+                    (path.name, trusted, ours.status.value, ours.detail, theirs, why)
+                )
     windows = _windows_samples()
     for path in windows:
         ours = _checker(trusted=False).check(str(path))
-        theirs = _signify_status(path, trusted=False)
-        if ours.status.value != theirs:
-            differences.append((str(path), False, ours.status.value, theirs, ours.detail))
+        theirs, why = _signify_status(path, trusted=False)
+        if not _agrees(ours.status.value, theirs):
+            differences.append((str(path), False, ours.status.value, ours.detail, theirs, why))
     print(f"cross-checked {2 * len(samples) + len(windows)} verdicts with signify")
     assert not differences, differences
