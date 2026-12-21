@@ -88,13 +88,22 @@ def find_fonts(candidates: Iterable[tuple[str, str, str]] = _FONT_SETS) -> FontS
     """Register the first complete TrueType set found, else use built-in fonts."""
     for regular, bold, mono in candidates:
         if all(os.path.isfile(p) for p in (regular, bold, mono)):
+            if "AsgardSans" in pdfmetrics.getRegisteredFontNames():
+                return FontSet("AsgardSans", "AsgardSans-Bold", "AsgardMono", True)
             try:
-                for name, path in (("AsgardSans", regular), ("AsgardSans-Bold", bold),
-                                   ("AsgardMono", mono)):  # fmt: skip
-                    if name not in pdfmetrics.getRegisteredFontNames():
-                        pdfmetrics.registerFont(TTFont(name, path))
+                # Load all three first so a broken file cannot leave a mixed set registered.
+                loaded = [
+                    TTFont(name, path)
+                    for name, path in (
+                        ("AsgardSans", regular),
+                        ("AsgardSans-Bold", bold),
+                        ("AsgardMono", mono),
+                    )
+                ]
             except Exception:  # a broken font file must not stop the report
                 continue
+            for font in loaded:
+                pdfmetrics.registerFont(font)
             return FontSet("AsgardSans", "AsgardSans-Bold", "AsgardMono", True)
     return FontSet("Helvetica", "Helvetica-Bold", "Courier", False)
 

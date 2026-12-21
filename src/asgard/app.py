@@ -101,16 +101,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _show_unexpected_error(summary: str, log_path: str) -> None:
     """Message box for an error nobody expected; the details are in the log."""
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QMessageBox
 
     if QApplication.instance() is None:
         return
-    QMessageBox.critical(
-        None,
-        f"{APP_NAME}: unexpected error",
-        f"An unexpected error occurred:\n\n{summary}\n\nThe details were written to "
-        f"{log_path}. Results already stored and sealed are not affected.",
-    )
+    box = QMessageBox(QMessageBox.Icon.Critical, f"{APP_NAME}: unexpected error",
+                      f"An unexpected error occurred:\n\n{summary}\n\nThe details were "
+                      f"written to {log_path}. Results already stored and sealed are not "
+                      "affected.")  # fmt: skip
+    box.setTextFormat(Qt.TextFormat.PlainText)  # the summary may contain file names
+    box.exec()
 
 
 if __name__ == "__main__":

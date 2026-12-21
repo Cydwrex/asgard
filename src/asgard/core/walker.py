@@ -12,6 +12,12 @@ Safety rules:
   code; a failed entry is never silently dropped or reported as OK.
 * A file whose size or modification time changes while it is hashed is
   reported as ``CHANGED_DURING_READ`` and its hashes are discarded.
+* A file that is swapped for another object between listing and opening (for
+  example replaced by a link or a FIFO) is reported as ``CHANGED_DURING_READ``
+  and never read: the open refuses links and the opened file must be the one
+  that was listed.
+* Names that are not valid Unicode are stored with visible escapes
+  (see :mod:`asgard.core.text`); the scan still opens the real file.
 """
 
 from __future__ import annotations
@@ -24,7 +30,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 
 from asgard.core.enums import EntryType, HashAlgorithm, ReadStatus, SymlinkPolicy
-from asgard.core.errors import FileAccessError
+from asgard.core.errors import FileAccessError, NotRegularFileError
 from asgard.core.hashing import DEFAULT_ALGORITHMS, hash_stream, normalise_algorithms
 from asgard.core.models import FileMetadata, FileRecord, ScanSummary
 from asgard.core.ports import PlatformAdapter
@@ -34,6 +40,7 @@ from asgard.core.progress import (
     ProgressEvent,
     no_progress,
 )
+from asgard.core.text import has_unsafe_text, safe_text
 
 _WINDOWS_SHARING_VIOLATIONS = {32, 33}  # ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
 
@@ -57,6 +64,8 @@ class ScanOptions:
 
 def error_code_for(exc: OSError) -> str:
     """Map an ``OSError`` to a short, platform-neutral code stored with the record."""
+    if isinstance(exc, NotRegularFileError):  # raised by the platform adapters
+        return "NOT_A_REGULAR_FILE"
     winerror = getattr(exc, "winerror", None)
     if winerror in _WINDOWS_SHARING_VIOLATIONS:
         return "FILE_LOCKED"
@@ -260,6 +269,8 @@ class TreeScanner:
         head: list[bytes] = []
         try:
             with self._adapter.open_readonly(full) as stream:
+                if not _same_file(before, _fstat(stream)):
+                    return self._changed(rel, metadata, "file was replaced after it was listed")
                 digests, size_read = hash_stream(
                     stream,
                     self._options.algorithms,
@@ -275,17 +286,13 @@ class TreeScanner:
             after.st_size != before.st_size
             or after.st_mtime_ns != before.st_mtime_ns
             or size_read != before.st_size
+            or not _same_file(before, after)
         ):
-            return FileRecord(
+            return self._changed(
                 rel,
-                EntryType.FILE,
-                ReadStatus.ERROR,
                 metadata,
-                error_code="CHANGED_DURING_READ",
-                error_message=(
-                    "file changed while it was being hashed "
-                    f"(size {before.st_size} -> {after.st_size}, read {size_read} bytes)"
-                ),
+                "file changed while it was being hashed "
+                f"(size {before.st_size} -> {after.st_size}, read {size_read} bytes)",
             )
         return FileRecord(
             rel,
@@ -294,6 +301,17 @@ class TreeScanner:
             metadata,
             hashes=digests,
             mime_type=self._detect_mime(head[0] if head else b"", os.path.basename(full)),
+        )
+
+    @staticmethod
+    def _changed(rel: str, metadata: FileMetadata, message: str) -> FileRecord:
+        return FileRecord(
+            rel,
+            EntryType.FILE,
+            ReadStatus.ERROR,
+            metadata,
+            error_code="CHANGED_DURING_READ",
+            error_message=message,
         )
 
     def _detect_mime(self, head: bytes, name: str) -> str | None:
@@ -321,6 +339,7 @@ class TreeScanner:
     # ------------------------------------------------------------- bookkeeping
 
     def _emit(self, record: FileRecord) -> FileRecord:
+        record = _storable(record)
         c = self._c
         c.entries += 1
         if record.read_status is ReadStatus.ERROR:
@@ -335,6 +354,37 @@ class TreeScanner:
             c.symlinks += 1
         self._progress(ProgressEvent(c.entries, c.bytes_hashed, record.rel_path))
         return record
+
+
+def _fstat(stream: object) -> os.stat_result | None:
+    fileno = getattr(stream, "fileno", None)
+    if fileno is None:
+        return None
+    try:
+        return os.fstat(fileno())
+    except (OSError, ValueError):
+        return None
+
+
+def _same_file(a: os.stat_result, b: os.stat_result | None) -> bool:
+    """False only when both identities are known and differ."""
+    if b is None or not (a.st_ino and b.st_ino):
+        return True
+    return (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino)
+
+
+def _storable(record: FileRecord) -> FileRecord:
+    """Escape names that are not valid Unicode; keep the original for re-opening."""
+    texts = (record.rel_path, record.symlink_target or "", record.error_message or "")
+    if not any(has_unsafe_text(t) for t in texts):
+        return record
+    return replace(
+        record,
+        rel_path=safe_text(record.rel_path),
+        raw_rel_path=record.rel_path if has_unsafe_text(record.rel_path) else None,
+        symlink_target=None if record.symlink_target is None else safe_text(record.symlink_target),
+        error_message=None if record.error_message is None else safe_text(record.error_message),
+    )
 
 
 def scan_tree(

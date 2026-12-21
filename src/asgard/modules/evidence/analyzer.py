@@ -16,6 +16,7 @@ persisting, auditing and sealing happen in
 
 from __future__ import annotations
 
+import contextlib
 import os
 import stat
 from collections.abc import Iterable, Mapping
@@ -230,7 +231,10 @@ class EvidenceAnalyzer:
             return self._failed(path, error_code_for(exc), exc.strerror or str(exc))
         if not stat.S_ISREG(before.st_mode):
             return self._failed(path, "NOT_A_REGULAR_FILE", "only regular files are evidence")
-        metadata = self._adapter.read_metadata(path, before)
+        try:
+            metadata = self._adapter.read_metadata(path, before)
+        except OSError as exc:
+            return self._failed(path, error_code_for(exc), exc.strerror or str(exc))
         try:
             with self._adapter.open_readonly(path) as stream:
                 digests, size = hash_stream(
@@ -247,25 +251,33 @@ class EvidenceAnalyzer:
 
     def _copy(self, source: str, copy_dir: str) -> HashObservation:
         """Stream ``source`` into a new file under ``copy_dir`` and hash the copy."""
-        os.makedirs(copy_dir, exist_ok=True)
-        target = _free_name(copy_dir, os.path.basename(source))
+        target = ""
+        created = False
         try:
-            with (
-                self._adapter.open_readonly(source) as src,
-                open(target, "xb") as dst,  # never overwrite an existing file
-            ):
-                while True:
-                    if self._cancel is not None:
-                        self._cancel.raise_if_cancelled()
-                    chunk = src.read(CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    dst.write(chunk)
-                dst.flush()
-                os.fsync(dst.fileno())
+            os.makedirs(copy_dir, exist_ok=True)
+            target = _free_name(copy_dir, os.path.basename(source))
+            with self._adapter.open_readonly(source) as src:  # noqa: SIM117 - see created
+                with open(target, "xb") as dst:  # never overwrite an existing file
+                    created = True
+                    while True:
+                        if self._cancel is not None:
+                            self._cancel.raise_if_cancelled()
+                        chunk = src.read(CHUNK_SIZE)
+                        if not chunk:
+                            break
+                        dst.write(chunk)
+                    dst.flush()
+                    os.fsync(dst.fileno())
             os.chmod(target, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
-        except OSError as exc:
-            return self._failed(target, error_code_for(exc), exc.strerror or str(exc))
+        except BaseException as exc:
+            # A partial copy must not be left behind looking like a finished one.
+            if created:
+                with contextlib.suppress(OSError):
+                    os.remove(target)
+            if not isinstance(exc, OSError):
+                raise
+            where = target or copy_dir
+            return self._failed(where, error_code_for(exc), exc.strerror or str(exc))
         return self._observe(target)
 
     def _count(self, n: int) -> None:

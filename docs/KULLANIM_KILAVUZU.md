@@ -1,6 +1,6 @@
 # Asgard Kullanım Kılavuzu
 
-*Dijital Adli Bilişim ve Yazılım Bütünlüğü Analizcisi · sürüm 0.3.0*
+*Dijital Adli Bilişim ve Yazılım Bütünlüğü Analizcisi · sürüm 0.3.1*
 
 Bu kılavuz, Asgard'ın altı analiz modülünün nasıl kullanılacağını ve sonuçlarının
 nasıl okunacağını örneklerle anlatır. Örneklerdeki çıktılar uygulamanın Türkçe
@@ -486,6 +486,16 @@ desenler**'e ekleyin.
 
 **"Sonuçları temizle" kayıtlarımı siler mi?** Hayır. Yalnızca ekranı boşaltır.
 Kayıtlı analizler Analiz Geçmişi'nde ve Raporlar'da durur.
+
+**Bir dosya adında `\xff` gibi bir ifade görüyorum.** Linux'ta dosya adları
+UTF-8 olmak zorunda değildir (örneğin eski Türkçe kodlamayla yazılmış adlar).
+Asgard çözülemeyen her baytı `\xHH` biçiminde gösterir ve dosyayı yine de analiz
+eder; bu, dosyanın değiştiği anlamına gelmez.
+
+**"Artık normal bir dosya değil" veya "dosya okunurken değişti" hatası.**
+Dosya, tarama sırasında bir bağlantıyla (symlink) veya başka bir dosyayla
+değiştirilmiş demektir. Asgard böyle bir dosyayı okumaz ve sonucu güvenilir
+saymaz; analizi tekrar çalıştırın.
 
 **Windows SmartScreen uyarı veriyor.** Uygulama ticari bir sertifikayla imzalı
 olmadığı için normaldir. İndirdiğiniz zip'in SHA-256 değerini `SHA256SUMS.txt` ile

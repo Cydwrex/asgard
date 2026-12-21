@@ -187,7 +187,9 @@ def classify(
     content: list[FieldChange] = []
     if old.entry_type is EntryType.FILE and old.read_status is ReadStatus.OK:
         shared = sorted(set(old.hashes) & set(new.hashes), key=lambda a: a.value)
-        if old.hashes and new.hashes and not shared:
+        if not shared and (old.hashes or new.hashes):
+            # Without a hash on both sides the content cannot be compared; never
+            # call such a file unchanged.
             return ChangeItem(
                 path, ChangeType.ERROR, old, new,
                 reason="no common hash algorithm between the two scans",

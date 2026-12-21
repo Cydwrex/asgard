@@ -581,6 +581,9 @@ CATALOG: dict[str, str] = {
     "too many levels of symbolic links": "çok fazla iç içe sembolik bağlantı",
     "the path is too long": "yol çok uzun",
     "the file changed while it was being read": "dosya okunurken değişti",
+    "it is no longer a regular file (replaced by a link or special file); not read": (
+        "artık normal bir dosya değil (bağlantı veya özel dosyayla değiştirilmiş); okunmadı"
+    ),
     "special file (device, pipe or socket); not read on purpose": (
         "özel dosya (aygıt, boru veya soket); bilerek okunmadı"
     ),

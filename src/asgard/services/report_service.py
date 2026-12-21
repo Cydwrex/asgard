@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -432,17 +433,17 @@ class ReportService:
         repo = ReportRepository(self._db, self._audit)
         written: list[ExportedReport] = []
         for fmt in fmts:
-            final = _free_name(folder, f"{stem}.{fmt.value}")
-            partial = final + ".partial"
+            # A fresh, exclusively created temporary file: a file or link that someone
+            # placed in the folder beforehand is never written through.
+            handle, partial = tempfile.mkstemp(prefix=f".{stem}.", suffix=".partial", dir=folder)
+            os.close(handle)
             try:
                 _WRITERS[fmt](report, partial)
-                if os.path.lexists(final):  # appeared meanwhile: never overwrite
-                    final = _free_name(folder, os.path.basename(final))
-                os.replace(partial, final)
+                digest = file_sha256(partial)  # hash what was written, before it is visible
+                final = _publish(partial, folder, f"{stem}.{fmt.value}")
             finally:
-                if os.path.exists(partial):
+                if os.path.lexists(partial):
                     os.remove(partial)
-            digest = file_sha256(final)
             report_id = repo.add(
                 run_id, fmt, final, digest, report.generated_at, int(report.chain_head["seq"])
             )
@@ -465,6 +466,23 @@ class ReportService:
         if actual != row.file_sha256:
             return ReportCheck(row, False, actual, "file content differs from the recorded hash")
         return ReportCheck(row, True, actual, "file matches the recorded hash")
+
+
+def _publish(partial: str, folder: str, name: str) -> str:
+    """Give ``partial`` its final name without ever replacing an existing file."""
+    while True:
+        final = _free_name(folder, name)
+        try:
+            os.link(partial, final)  # fails if the name was taken meanwhile
+        except FileExistsError:
+            continue
+        except OSError:  # no hard links here (e.g. FAT): check, then rename
+            if os.path.lexists(final):
+                continue
+            os.replace(partial, final)
+            return final
+        os.remove(partial)
+        return final
 
 
 def _free_name(folder: str, name: str) -> str:

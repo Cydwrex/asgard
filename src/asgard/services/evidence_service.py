@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from asgard.core.enums import AccessMode, HashAlgorithm, IntegrityStatus, RunType
@@ -13,6 +13,7 @@ from asgard.core.hashing import DEFAULT_ALGORITHMS, normalise_algorithms
 from asgard.core.ports import PlatformAdapter
 from asgard.core.progress import CancellationToken, ProgressCallback, no_progress
 from asgard.core.session import AnalysisSession
+from asgard.core.text import restore_bytes
 from asgard.modules.evidence import (
     EvidenceAnalyzer,
     EvidenceResult,
@@ -54,11 +55,21 @@ def _counts(items: Sequence[EvidenceItemOutcome]) -> dict[str, int]:
 
 
 def _inside(path: str, folder: str) -> bool:
-    path, folder = os.path.normcase(os.path.abspath(path)), os.path.normcase(folder)
+    # realpath: a link or junction that points into the evidence counts as inside.
+    path = os.path.normcase(os.path.realpath(path))
+    folder = os.path.normcase(os.path.realpath(folder))
     try:
         return os.path.commonpath([path, folder]) == folder
     except ValueError:  # different drives on Windows
         return False
+
+
+def _on_disk(path: str) -> str:
+    """The stored path, or its unescaped form for a name that was not valid Unicode."""
+    if os.path.lexists(path) or "\\x" not in path:
+        return path
+    restored = restore_bytes(path)
+    return restored if os.path.lexists(restored) else path
 
 
 class EvidenceService:
@@ -182,7 +193,8 @@ class EvidenceService:
                         error_code="NO_RECORDED_HASH",
                         error_message="the original run has no pre hash for this file",
                     )  # fmt: skip
-                obs = analyzer.observe(row.source_path, total=len(recorded), count=True)
+                obs = analyzer.observe(_on_disk(row.source_path), total=len(recorded), count=True)
+                obs = replace(obs, path=row.source_path)  # report the name as recorded
                 status, reason = judge(reference, obs)
                 result = EvidenceResult(
                     row.source_path, row.access_mode, reference, obs, None, status, reason

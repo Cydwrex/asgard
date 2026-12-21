@@ -56,6 +56,9 @@ ERROR_CODES = {
     "SPECIAL_FILE": N_("special file (device, pipe or socket); not read on purpose"),
     "SYMLINK_SKIPPED": N_("symbolic link skipped by the settings"),
     "NOT_PE": N_("not a Windows program file"),
+    "NOT_A_REGULAR_FILE": N_(
+        "it is no longer a regular file (replaced by a link or special file); not read"
+    ),
 }
 
 # --------------------------------------------------------------------- values

@@ -118,56 +118,82 @@ def parse_pe(data: bytes) -> PEInfo:
         pe.parse_data_directories(directories=_DIRECTORIES)
     except pefile.PEFormatError as exc:
         raise ValueError(f"not a valid PE file: {exc}") from exc
+    except Exception as exc:  # pefile can fail in many ways on damaged files
+        raise ValueError(f"damaged PE file: {type(exc).__name__}: {exc}") from exc
     try:
-        sections = tuple(
-            SectionInfo(
-                _text(s.Name).rstrip("\x00"),
-                int(s.Misc_VirtualSize),
-                int(s.SizeOfRawData),
-                s.get_hash_sha256(),
-                round(float(s.get_entropy()), 3),
-                int(s.Characteristics),
-            )
-            for s in pe.sections
-        )
-        imports: dict[str, tuple[str, ...]] = {}
-        for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []):
-            names = sorted(
-                _text(i.name) if i.name else f"ordinal:{i.ordinal}" for i in entry.imports
-            )
-            imports[_text(entry.dll).lower()] = tuple(names)
-        exports: tuple[str, ...] = ()
-        export_dir = getattr(pe, "DIRECTORY_ENTRY_EXPORT", None)
-        if export_dir is not None:
-            exports = tuple(
-                sorted(
-                    _text(s.name) if s.name else f"ordinal:{s.ordinal}" for s in export_dir.symbols
-                )
-            )
-        version: dict[str, str] = {}
-        for info in getattr(pe, "FileInfo", []) or []:
-            for entry in info:
-                for table in getattr(entry, "StringTable", []):
-                    for key, value in table.entries.items():
-                        version[_text(key)] = _text(value)
-        security = pe.OPTIONAL_HEADER.DATA_DIRECTORY[_SECURITY]
-        return PEInfo(
-            machine=pefile.MACHINE_TYPE.get(pe.FILE_HEADER.Machine, hex(pe.FILE_HEADER.Machine))
-            .removeprefix("IMAGE_FILE_MACHINE_"),
-            compile_ts=int(pe.FILE_HEADER.TimeDateStamp),
-            subsystem=str(pefile.SUBSYSTEM_TYPE.get(pe.OPTIONAL_HEADER.Subsystem, "UNKNOWN"))
-            .removeprefix("IMAGE_SUBSYSTEM_"),
-            is_dll=bool(pe.is_dll()),
-            sections=sections,
-            imports=imports,
-            exports=exports,
-            version_info=version,
-            has_signature=security.VirtualAddress != 0 and security.Size > 0,
-            file_sha256=hashlib.sha256(data).hexdigest(),
-            warnings=tuple(pe.get_warnings()[:20]),
-        )  # fmt: skip
+        return _pe_info(pe, data)
+    except ValueError:
+        raise
+    except Exception as exc:  # malformed headers or tables: report, never crash the run
+        raise ValueError(f"damaged PE file: {type(exc).__name__}: {exc}") from exc
     finally:
         pe.close()
+
+
+def _unique(names: list[str]) -> list[str]:
+    """Number repeated names (``.text``, ``.text#2``) so none is lost in a dict."""
+    seen: dict[str, int] = {}
+    out: list[str] = []
+    for name in names:
+        seen[name] = seen.get(name, 0) + 1
+        out.append(name if seen[name] == 1 else f"{name}#{seen[name]}")
+    return out
+
+
+def _pe_info(pe: pefile.PE, data: bytes) -> PEInfo:
+    """Collect the fields of :class:`PEInfo` from a parsed file."""
+    # Packed or hand-made files can repeat a section name; number the repeats
+    # so that every section is compared.
+    section_names = _unique([_text(s.Name).rstrip("\x00") for s in pe.sections])
+    sections = tuple(
+        SectionInfo(
+            name,
+            int(s.Misc_VirtualSize),
+            int(s.SizeOfRawData),
+            s.get_hash_sha256(),
+            round(float(s.get_entropy()), 3),
+            int(s.Characteristics),
+        )
+        for name, s in zip(section_names, pe.sections, strict=True)
+    )
+    merged: dict[str, set[str]] = {}
+    for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []):
+        # A DLL may appear in more than one import descriptor: merge them.
+        merged.setdefault(_text(entry.dll).lower(), set()).update(
+            _text(i.name) if i.name else f"ordinal:{i.ordinal}" for i in entry.imports
+        )
+    imports = {dll: tuple(sorted(names)) for dll, names in merged.items()}
+    exports: tuple[str, ...] = ()
+    export_dir = getattr(pe, "DIRECTORY_ENTRY_EXPORT", None)
+    if export_dir is not None:
+        exports = tuple(
+            sorted(_text(s.name) if s.name else f"ordinal:{s.ordinal}" for s in export_dir.symbols)
+        )
+    version: dict[str, str] = {}
+    for info in getattr(pe, "FileInfo", []) or []:
+        for entry in info:
+            for table in getattr(entry, "StringTable", []):
+                for key, value in table.entries.items():
+                    version[_text(key)] = _text(value)
+    directories = pe.OPTIONAL_HEADER.DATA_DIRECTORY
+    security = directories[_SECURITY] if len(directories) > _SECURITY else None
+    return PEInfo(
+        machine=pefile.MACHINE_TYPE.get(pe.FILE_HEADER.Machine, hex(pe.FILE_HEADER.Machine))
+        .removeprefix("IMAGE_FILE_MACHINE_"),
+        compile_ts=int(pe.FILE_HEADER.TimeDateStamp),
+        subsystem=str(pefile.SUBSYSTEM_TYPE.get(pe.OPTIONAL_HEADER.Subsystem, "UNKNOWN"))
+        .removeprefix("IMAGE_SUBSYSTEM_"),
+        is_dll=bool(pe.is_dll()),
+        sections=sections,
+        imports=imports,
+        exports=exports,
+        version_info=version,
+        has_signature=(
+            security is not None and security.VirtualAddress != 0 and security.Size > 0
+        ),
+        file_sha256=hashlib.sha256(data).hexdigest(),
+        warnings=tuple(pe.get_warnings()[:20]),
+    )  # fmt: skip
 
 
 def analyze_pe(adapter: PlatformAdapter, path: str) -> PEInfo:
@@ -184,6 +210,8 @@ def analyze_pe(adapter: PlatformAdapter, path: str) -> PEInfo:
             data = stream.read(MAX_PE_BYTES + 1)
     except OSError as exc:
         raise FileAccessError(path, error_code_for(exc), exc.strerror or str(exc)) from exc
+    if len(data) > MAX_PE_BYTES:  # it grew after the size check
+        raise FileAccessError(path, "TOO_LARGE", f"larger than {MAX_PE_BYTES} bytes")
     try:
         return parse_pe(data)
     except ValueError as exc:
