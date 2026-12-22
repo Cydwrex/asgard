@@ -65,12 +65,52 @@ jobs:
       - name: Archive (Windows)
         if: runner.os == 'Windows'
         run: Compress-Archive -Path packaging\dist\asgard -DestinationPath asgard-windows-x64.zip
+      - name: Debian package (.deb)
+        if: runner.os == 'Linux'
+        run: |
+          version="$(python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          bash packaging/linux/build_deb.sh "$version"
+      - name: Install, self-check and remove the .deb
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ./asgard-linux-amd64.deb
+          asgard --version
+          asgard --self-check
+          test -f /usr/share/applications/asgard.desktop
+          sudo DEBIAN_FRONTEND=noninteractive apt-get remove -y asgard
+          test ! -e /opt/asgard
+      - name: Windows installer (.exe, Inno Setup)
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup --no-progress -y
+          $version = python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=$version" packaging\windows\asgard.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install, self-check and uninstall the Windows installer
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "asgard-install-test"
+          $p = Start-Process -Wait -PassThru .\asgard-setup-windows-x64.exe -ArgumentList `
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=$dir"
+          if ($p.ExitCode -ne 0) { throw "setup failed with exit code $($p.ExitCode)" }
+          & "$dir\asgard-cli.exe" --version
+          & "$dir\asgard-cli.exe" --self-check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "$dir\Asgard-Kullanim-Kilavuzu.pdf")) { throw "guide missing" }
+          $u = Start-Process -Wait -PassThru "$dir\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES"
+          if ($u.ExitCode -ne 0) { throw "uninstall failed with exit code $($u.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: asgard-${{ runner.os }}
           path: |
             asgard-linux-x86_64.tar.gz
+            asgard-linux-amd64.deb
             asgard-windows-x64.zip
+            asgard-setup-windows-x64.exe
             Asgard-Kullanim-Kilavuzu.pdf
           if-no-files-found: error
           retention-days: 14
@@ -115,27 +155,45 @@ jobs:
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Asgard $TAG" --notes-file - \
+            artifacts/asgard-setup-windows-x64.exe artifacts/asgard-linux-amd64.deb \
             artifacts/asgard-windows-x64.zip artifacts/asgard-linux-x86_64.tar.gz \
             artifacts/Asgard-Kullanim-Kilavuzu.pdf artifacts/SHA256SUMS.txt <<'NOTES'
-          **Kullanım kılavuzu (Türkçe):** `Asgard-Kullanim-Kilavuzu.pdf` aşağıda indirilebilir ve
-          paketlerin içinde de bulunur. Çevrimiçi sürümü:
-          https://github.com/Cydwrex/asgard/blob/main/docs/KULLANIM_KILAVUZU.md
+          ### Hangi dosyayı indirmeliyim?
 
-          **Windows:** `asgard-windows-x64.zip` dosyasını indirip klasöre çıkarın, `asgard\asgard.exe`
-          dosyasını çalıştırın. SmartScreen uyarısında *Ek bilgi → Yine de çalıştır* seçin.
+          | Sistem | Önerilen | Alternatif (kurulumsuz) |
+          |---|---|---|
+          | Windows 10/11 (64 bit) | `asgard-setup-windows-x64.exe` | `asgard-windows-x64.zip` |
+          | Ubuntu 24.04+ / Debian 13+ | `asgard-linux-amd64.deb` | `asgard-linux-x86_64.tar.gz` |
+
+          **Windows:** `asgard-setup-windows-x64.exe` dosyasını çalıştırın; kurulum "yalnızca benim
+          için" (yönetici izni gerekmez) veya "tüm kullanıcılar için" yapılabilir. Başlat menüsüne
+          Asgard, kullanım kılavuzu ve kurulum denetimi kısayolları eklenir. Uygulama ticari bir
+          sertifikayla imzalı olmadığı için SmartScreen uyarısında *Ek bilgi → Yine de çalıştır* seçin.
+
+          **Ubuntu / Debian:** `sudo apt install ./asgard-linux-amd64.deb` komutuyla kurun (gerekli
+          sistem kütüphaneleri otomatik gelir), ardından uygulama menüsünden veya `asgard` komutuyla
+          açın. Kaldırmak için: `sudo apt remove asgard`. Analiz veritabanınız silinmez.
+
+          **Kullanım kılavuzu (Türkçe):** `Asgard-Kullanim-Kilavuzu.pdf` aşağıda indirilebilir ve
+          tüm paketlerin içinde de bulunur. Çevrimiçi sürümü:
+          https://github.com/Cydwrex/asgard/blob/main/docs/KULLANIM_KILAVUZU.md
 
           ---
 
-          Packaged builds of Asgard (education / lab use). No installer: unpack and run.
-          The user guide (Turkish) is `Asgard-Kullanim-Kilavuzu.pdf`.
+          Packaged builds of Asgard (education / lab use). The user guide (Turkish) is
+          `Asgard-Kullanim-Kilavuzu.pdf`.
 
-          - **Windows 10/11 (x64):** unzip `asgard-windows-x64.zip`, run `asgard\asgard.exe`.
-            The build is not code-signed; if SmartScreen warns, choose *More info -> Run anyway*.
+          - **Windows 10/11 (x64):** run `asgard-setup-windows-x64.exe` (per-user or all users), or
+            unzip `asgard-windows-x64.zip` and run `asgard\asgard.exe`. The build is not
+            code-signed; if SmartScreen warns, choose *More info -> Run anyway*.
             `asgard-cli.exe --self-check` checks the installation.
-          - **Linux (x86-64, glibc 2.39+, e.g. Ubuntu 24.04+):** `tar xzf asgard-linux-x86_64.tar.gz`,
+          - **Ubuntu 24.04+ / Debian 13+ (amd64):** `sudo apt install ./asgard-linux-amd64.deb`,
+            then start Asgard from the menu or run `asgard`.
+          - **Other Linux (x86-64, glibc 2.39+):** `tar xzf asgard-linux-x86_64.tar.gz`,
             run `asgard/asgard` (`asgard/asgard --self-check` to check).
           - Verify downloads with `SHA256SUMS.txt`.
 
-          Both builds passed `--self-check` in CI before this release was created.
+          The installer and the .deb were installed, self-checked and removed in CI, and both
+          builds passed `--self-check`, before this release was created.
           Known limits: docs/platform-limitations.md.
           NOTES

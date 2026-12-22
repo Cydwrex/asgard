@@ -30,6 +30,7 @@ def create_application(argv: Sequence[str] | None = None) -> QApplication:
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(list(argv or sys.argv))
     app.setApplicationName(APP_NAME)
+    app.setDesktopFileName("asgard")  # matches asgard.desktop (taskbar icon on Wayland)
     app.setOrganizationName(APP_NAME)
     app.setApplicationVersion(__version__)
     register_fonts()

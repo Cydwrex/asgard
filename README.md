@@ -163,9 +163,17 @@ with Database("asgard.db") as db:
 
 ### Packaged builds
 
-Download `asgard-Windows` or `asgard-Linux` from the latest successful
-"Package" workflow run, unpack it and start `asgard.exe` / `asgard`. Check a
-copy with `asgard-cli.exe --self-check` (Windows) or `./asgard --self-check`.
+Download from the [Releases](https://github.com/Cydwrex/asgard/releases) page:
+
+| System | Installer | Archive (no install) |
+|---|---|---|
+| Windows 10/11 x64 | `asgard-setup-windows-x64.exe` (Inno Setup, per-user or all users) | `asgard-windows-x64.zip` |
+| Ubuntu 24.04+ / Debian 13+ | `asgard-linux-amd64.deb` (`sudo apt install ./asgard-linux-amd64.deb`) | `asgard-linux-x86_64.tar.gz` |
+
+The installers are built by `packaging/windows/asgard.iss` and
+`packaging/linux/build_deb.sh`; CI installs each one, runs `--self-check` and
+removes it again before a release is published. Check a copy with
+`asgard-cli.exe --self-check` (Windows) or `asgard --self-check` (Linux).
 The Windows build is not code-signed, so SmartScreen may warn on first start.
 
 ## Development
