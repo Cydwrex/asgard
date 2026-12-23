@@ -403,18 +403,6 @@ CATALOG: dict[str, str] = {
         "Dil ve analiz varsayılanları. Analiz ayarları yalnızca yeni analizlere uygulanır."
     ),
     # -------------------------------------------------------------- signature
-    "Embedded Authenticode signatures are verified by Asgard itself, the same way on "
-    "Windows and every Linux, against Microsoft's root list (mscerts). Catalog-signed "
-    "Windows system files show as 'not signed'. Revocation (CRL/OCSP) is not checked, and "
-    "only the first signature is verified (nested ones are counted). Unimplemented formats "
-    "show as 'unsupported', never as valid. 'Not signed' is an observation, not a verdict.": (
-        "Gömülü Authenticode imzaları, Windows'ta ve her Linux'ta aynı şekilde, Microsoft "
-        "kök listesine (mscerts) göre Asgard'ın kendisi tarafından doğrulanır. Katalogla "
-        "imzalanmış Windows sistem dosyaları 'imzasız' görünür. İptal durumu (CRL/OCSP) "
-        "denetlenmez ve yalnızca ilk imza doğrulanır (iç içe imzalar sayılır). Desteklenmeyen "
-        "biçimler asla geçerli değil, 'desteklenmiyor' olarak gösterilir. 'İmzasız' bir "
-        "hüküm değil, gözlemdir."
-    ),
     "File: {value}": "Dosya: {value}",
     "Signer: {value}": "İmzalayan: {value}",
     "Issuer: {value}": "Veren: {value}",
@@ -927,4 +915,241 @@ CATALOG: dict[str, str] = {
     "The record is sealed: its results can no longer be changed.": (
         "Kayıt mühürlü: sonuçları artık değiştirilemez."
     ),
+    # -------------------------- revocation, risk assessment, folder monitoring
+    "The signature is intact, but the certificate authority withdrew the certificate, for "
+    "example because its key was stolen, and nothing proves that the file was signed "
+    "before that. Do not trust this file.": (
+        "İmza sağlam, ancak sertifika otoritesi sertifikayı iptal etmiş (örneğin anahtarı "
+        "çalındığı için) ve dosyanın bundan önce imzalandığını gösteren bir kanıt yok. Bu "
+        "dosyaya güvenmeyin."
+    ),
+    "Not checked.": "Denetlenmedi.",
+    "The certificate authority has not withdrawn the certificates.": (
+        "Sertifika otoritesi sertifikaları iptal etmemiş."
+    ),
+    "The certificate authority has withdrawn a certificate.": (
+        "Sertifika otoritesi bir sertifikayı iptal etmiş."
+    ),
+    "No usable answer from the certificate authority (no internet connection?). The "
+    "certificates may or may not have been withdrawn.": (
+        "Sertifika otoritesinden kullanılabilir bir yanıt alınamadı (internet bağlantısı "
+        "yok mu?). Sertifikalar iptal edilmiş olabilir de olmayabilir de."
+    ),
+    "There is a strong warning sign, or several at once. Do not open or run this file "
+    "before you have found out why.": (
+        "Güçlü bir uyarı işareti ya da aynı anda birden fazla uyarı var. Nedenini "
+        "öğrenmeden bu dosyayı açmayın veya çalıştırmayın."
+    ),
+    "Something deserves a look. Check whether you expected this file here and in this form.": (
+        "Bakılması gereken bir şey var. Bu dosyanın burada ve bu hâliyle bulunmasını "
+        "bekleyip beklemediğinizi kontrol edin."
+    ),
+    "The checks that ran found nothing remarkable. That is not proof that the file is safe.": (
+        "Yapılan denetimler dikkat çeken bir şey bulmadı. Bu, dosyanın güvenli olduğunu "
+        "kanıtlamaz."
+    ),
+    "No level can be given: the file could not be read, a check failed, or none of the "
+    "selected checks applies to it. Unknown does not mean harmless.": (
+        "Düzey verilemiyor: dosya okunamadı, bir denetim başarısız oldu ya da seçilen "
+        "denetimlerin hiçbiri bu dosyaya uygulanamıyor. Bilinmiyor, zararsız demek "
+        "değildir."
+    ),
+    "The file could not be read.": "Dosya okunamadı.",
+    "Signed, and unchanged since signing.": "İmzalı ve imzalandığından beri değişmemiş.",
+    "A program without a signature: the publisher is unknown.": (
+        "İmzasız bir program: yayımcısı bilinmiyor."
+    ),
+    "Changed after it was signed.": "İmzalandıktan sonra değiştirilmiş.",
+    "Signed with a certificate that was withdrawn.": "İptal edilmiş bir sertifikayla imzalanmış.",
+    "The signature is damaged.": "İmza bozuk.",
+    "Asgard does not support this type of signature.": "Asgard bu imza türünü desteklemiyor.",
+    "The signature could not be checked.": "İmza denetlenemedi.",
+    "It could not be found out whether the certificate was withdrawn.": (
+        "Sertifikanın iptal edilip edilmediği öğrenilemedi."
+    ),
+    "A YARA rule marked as severe matched.": "Ciddi olarak işaretlenmiş bir YARA kuralı eşleşti.",
+    "A YARA rule matched.": "Bir YARA kuralı eşleşti.",
+    "An informational YARA rule matched (no warning).": (
+        "Bilgi amaçlı bir YARA kuralı eşleşti (uyarı değil)."
+    ),
+    "None of the YARA rules matched.": "YARA kurallarının hiçbiri eşleşmedi.",
+    "Not scanned with YARA.": "YARA ile taranmadı.",
+    "A program that changed since the baseline.": "Referanstan bu yana değişmiş bir program.",
+    "Changed since the baseline.": "Referanstan bu yana değişmiş.",
+    "New: not in the baseline.": "Yeni: referansta yok.",
+    "Same content; only details such as time or permissions changed.": (
+        "İçerik aynı; yalnızca zaman veya izin gibi bilgiler değişmiş."
+    ),
+    "Unchanged since the baseline.": "Referanstan bu yana değişmemiş.",
+    "Could not be compared with the baseline.": "Referansla karşılaştırılamadı.",
+    "strong warning": "güçlü uyarı",
+    "warning": "uyarı",
+    "hint": "ipucu",
+    "not checked": "denetlenemedi",
+    "no concern": "sorun yok",
+    "{folder} is back in its recorded state.": "{folder} kaydedilen durumuna geri döndü.",
+    "{folder}: {changes}.": "{folder}: {changes}.",
+    "{folder} cannot be read. It may have been deleted, moved or unplugged.": (
+        "{folder} okunamıyor. Silinmiş, taşınmış ya da sürücüsü çıkarılmış olabilir."
+    ),
+    "{folder} could not be checked. See the Folder Monitoring page.": (
+        "{folder} denetlenemedi. Klasör İzleme sayfasına bakın."
+    ),
+    "{count} modified": "{count} değişti",
+    "{count} deleted": "{count} silindi",
+    "{count} added": "{count} eklendi",
+    "{count} unreadable": "{count} okunamadı",
+    "Risk Assessment": "Risk Değerlendirme",
+    "Folder Monitoring": "Klasör İzleme",
+    "Open Asgard": "Asgard'ı aç",
+    "Quit": "Çık",
+    "Asgard is watching {count} folder(s). If you quit, nobody checks them until you open "
+    "Asgard again.": (
+        "Asgard {count} klasörü izliyor. Çıkarsanız Asgard'ı yeniden açana kadar bu "
+        "klasörler denetlenmez."
+    ),
+    "Keep watching in the background": "Arka planda izlemeyi sürdür",
+    "Watching {count} folder(s)": "{count} klasör izleniyor",
+    "Folder unchanged again": "Klasör eski hâline döndü",
+    "One risk level per file: low, medium or high.": (
+        "Her dosyaya tek risk düzeyi: düşük, orta veya yüksek."
+    ),
+    "Watch folders and be told when files change.": (
+        "Klasörleri izleyin, dosyalar değişince haberiniz olsun."
+    ),
+    "Risk assessment": "Risk değerlendirme",
+    "Asgard records the folder now and compares its content at every interval, as long as "
+    "Asgard is open. You are told about modified, deleted and new files once, not at every"
+    " check. Changes of only time stamps or permissions are not reported here.": (
+        "Asgard klasörün şu anki durumunu kaydeder ve açık olduğu sürece içeriğini her "
+        "aralıkta karşılaştırır. Değişen, silinen ve yeni dosyalar her denetimde değil, bir"
+        " kez bildirilir. Yalnızca zaman damgası veya izin değişiklikleri burada "
+        "bildirilmez."
+    ),
+    "Every {count} hours": "{count} saatte bir",
+    "Every minute": "Dakikada bir",
+    "Every {count} minutes": "{count} dakikada bir",
+    "Every hour": "Saatte bir",
+    "Once a day": "Günde bir",
+    "Watch a folder": "Klasör izle",
+    "Folder to watch": "İzlenecek klasör",
+    "Start watching": "İzlemeye başla",
+    "Check now": "Şimdi denetle",
+    "Accept changes": "Değişiklikleri kabul et",
+    "Records the folder as it is now; from then on only new changes are reported.": (
+        "Klasörün şu anki hâlini kaydeder; bundan sonra yalnızca yeni değişiklikler bildirilir."
+    ),
+    "Pause": "Duraklat",
+    "Stop watching": "İzlemeyi bırak",
+    "Recorded analyses stay in Analysis History.": "Kayıtlı analizler Analiz Geçmişi'nde kalır.",
+    "Select a folder to see what changed in it.": (
+        "İçinde neyin değiştiğini görmek için bir klasör seçin."
+    ),
+    "Folder: {value}": "Klasör: {value}",
+    "Watched since: {value} UTC": "İzlenme başlangıcı: {value} UTC",
+    "Recording the folder": "Klasör kaydediliyor",
+    "Resume": "Sürdür",
+    "Problem": "Sorun",
+    "Different from the recorded state": "Kaydedilen durumdan farklı olanlar",
+    "What to do": "Ne yapmalı",
+    "Choose a folder first.": "Önce bir klasör seçin.",
+    "Folder": "Klasör",
+    "Changes": "Değişiklikler",
+    "Interval": "Aralık",
+    "Last check (UTC)": "Son denetim (UTC)",
+    "If you expected these changes, press 'Accept changes'. If not, open the analysis {id}"
+    " in Analysis History or create a report from it.": (
+        "Bu değişiklikleri bekliyorduysanız 'Değişiklikleri kabul et'e basın. "
+        "Beklemiyorduysanız Analiz Geçmişi'nde {id} kimlikli analizi açın veya ondan rapor "
+        "oluşturun."
+    ),
+    "No differences from the recorded state.": "Kaydedilen durumdan farkı yok.",
+    "Cancelled; the folder is not watched.": "İptal edildi; klasör izlenmiyor.",
+    "The folder is watched now, except {count} entries that cannot be read.": (
+        "Klasör artık izleniyor; okunamayan {count} öğe izlenmiyor."
+    ),
+    "The folder is watched now.": "Klasör artık izleniyor.",
+    "Changes accepted; the present state is the new normal.": (
+        "Değişiklikler kabul edildi; karşılaştırma artık şu anki duruma göre yapılacak."
+    ),
+    "Checks chosen folders at regular intervals and tells you when files change.": (
+        "Seçtiğiniz klasörleri düzenli aralıklarla denetler, dosyalar değişince haber verir."
+    ),
+    "Signatures of programs are always checked; rules and a baseline add more. High: one "
+    "strong warning sign or two warnings. Medium: one warning or two hints. Low: nothing "
+    "remarkable found, which is not proof that a file is safe.": (
+        "Programların imzaları her zaman denetlenir; kurallar ve referans daha fazlasını "
+        "ekler. Yüksek: bir güçlü uyarı veya iki uyarı. Orta: bir uyarı veya iki ipucu. "
+        "Düşük: dikkat çeken bir şey bulunmadı; bu, dosyanın güvenli olduğunu kanıtlamaz."
+    ),
+    "Risk level: {value}": "Risk düzeyi: {value}",
+    "Why": "Neden",
+    "{count} files: {high} high, {medium} medium, {low} low, {unknown} unknown.": (
+        "{count} dosya: {high} yüksek, {medium} orta, {low} düşük, {unknown} bilinmiyor."
+    ),
+    "Assess files": "Dosyaları değerlendir",
+    "File or folder to assess": "Değerlendirilecek dosya veya klasör",
+    "Optional: rule file (.yar/.yara) or folder of rules": (
+        "İsteğe bağlı: kural dosyası (.yar/.yara) veya kural klasörü"
+    ),
+    "YARA rules": "YARA kuralları",
+    "Compare with": "Karşılaştır",
+    "Assess": "Değerlendir",
+    "Select a file to see why it got its level.": (
+        "Bir dosyanın neden bu düzeyi aldığını görmek için dosyayı seçin."
+    ),
+    "No comparison": "Karşılaştırma yok",
+    "Assessing files": "Dosyalar değerlendiriliyor",
+    "None of the selected checks applies to this file.": (
+        "Seçilen denetimlerin hiçbiri bu dosyaya uygulanamıyor."
+    ),
+    "Assessment cancelled; no results to show.": (
+        "Değerlendirme iptal edildi; gösterilecek sonuç yok."
+    ),
+    "No files were found.": "Dosya bulunamadı.",
+    "{count} entries of the baseline are missing: {names}": (
+        "Referanstaki {count} öğe artık yok: {names}"
+    ),
+    "Risk": "Risk",
+    "Reasons": "Nedenler",
+    "One level per file (low, medium, high) from signature, YARA and change results.": (
+        "İmza, YARA ve değişiklik sonuçlarından her dosya için tek düzey (düşük, orta, yüksek)."
+    ),
+    "Embedded Authenticode signatures are verified by Asgard itself, the same way on "
+    "Windows and every Linux, against Microsoft's root list (mscerts). Catalog-signed "
+    "Windows system files show as 'not signed'. Only the first signature is verified "
+    "(nested ones are counted). Unimplemented formats show as 'unsupported', never as "
+    "valid. 'Not signed' is an observation, not a verdict.": (
+        "Gömülü Authenticode imzaları, Windows'ta ve her Linux'ta aynı şekilde, Microsoft "
+        "kök listesine (mscerts) göre Asgard'ın kendisi tarafından doğrulanır. Katalogla "
+        "imzalanmış Windows sistem dosyaları 'imzasız' görünür. Yalnızca ilk imza "
+        "doğrulanır (iç içe imzalar sayılır). Desteklenmeyen biçimler asla geçerli değil, "
+        "'desteklenmiyor' olarak gösterilir. 'İmzasız' bir hüküm değil, gözlemdir."
+    ),
+    "Signed with a withdrawn certificate!": "İptal edilmiş bir sertifikayla imzalı!",
+    "Also ask online whether the certificates were withdrawn (revoked)": (
+        "Sertifikaların iptal edilip edilmediğini internetten de sor"
+    ),
+    "Needs an internet connection. Asgard asks the certificate authority named in the "
+    "certificate, so the authority sees which certificate is being checked. Files are "
+    "never sent.": (
+        "İnternet bağlantısı gerekir. Asgard, sertifikada adı geçen sertifika otoritesine "
+        "sorar; otorite hangi sertifikanın denetlendiğini görür. Dosyalar asla gönderilmez."
+    ),
+    "Withdrawn certificates (revocation)": "Sertifika iptali",
+    "For {count} of them the certificate authority gave no usable answer about withdrawn "
+    "certificates.": (
+        "{count} dosya için sertifika otoritesinden iptal durumuna ilişkin kullanılabilir "
+        "bir yanıt alınamadı."
+    ),
+    "Revoked certificate": "Sertifikası iptal edilmiş",
+    "Low": "Düşük",
+    "Medium": "Orta",
+    "High": "Yüksek",
+    "Unknown": "Bilinmiyor",
+    "Watching": "İzleniyor",
+    "Checking…": "Denetleniyor…",
+    "Changes found": "Değişiklik var",
+    "Folder not reachable": "Klasöre erişilemiyor",
+    "Paused": "Duraklatıldı",
 }

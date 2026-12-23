@@ -43,6 +43,7 @@ def run_self_check(out: TextIO | None = None, *, gui: bool = True) -> int:
         checks: list[tuple[str, Callable[[Path], str], bool]] = [
             ("hashing", _hashing, False),
             ("analysis, sealing and database integrity", _analysis, False),
+            ("folder monitoring and risk levels", _monitoring_and_risk, False),
             ("signature verifier", _signatures, False),
             ("reports (PDF, JSON, CSV)", _reports, False),
             ("bundled fonts", _fonts, False),
@@ -111,6 +112,30 @@ def _analysis(work: Path) -> str:
         if counts.get("modified") != 1:
             raise AssertionError(f"unexpected comparison result {counts}")
         return f"baseline + comparison sealed, {report.rows_checked} rows verified, {counts}"
+
+
+def _monitoring_and_risk(work: Path) -> str:
+    from asgard.services.monitor_service import MonitorService
+    from asgard.services.risk_service import RiskService
+    from asgard.storage.database import Database
+
+    root = work / "watched"
+    root.mkdir()
+    (root / "tool.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    with Database(work / "monitor.db") as db:
+        service = MonitorService(db)
+        monitor_id = service.add(root)
+        assert monitor_id is not None
+        baseline = service.monitors()[0].baseline_run_id
+        (root / "tool.sh").write_text("#!/bin/sh\necho changed\n", encoding="utf-8")
+        check = service.check(monitor_id)
+        if check is None or not check.is_news or check.counts.get("modified") != 1:
+            raise AssertionError(f"the change was not noticed: {check}")
+        risk = RiskService(db).assess(root, baseline_run_id=baseline)
+    levels = [i.assessment.level.value for i in risk.items]
+    if levels != ["medium"]:
+        raise AssertionError(f"unexpected risk levels {levels}")
+    return "a changed program was noticed and rated medium"
 
 
 def _signatures(_work: Path) -> str:

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from asgard.storage.audit import AuditEvent, AuditLog, ChainHead, ChainVerification
 from asgard.storage.database import Database
 from asgard.storage.repositories import compute_result_digest
-from asgard.storage.rowhash import HASHED_COLUMNS, RUN_TABLES, compute_row_hash
+from asgard.storage.rowhash import FILE_RECORD_TABLES, HASHED_COLUMNS, RUN_TABLES, compute_row_hash
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,8 +114,14 @@ def verify_run(db: Database, run_id: str) -> list[Finding]:
     if run["sealed_at"] is None:
         return [Finding("unsealed", f"run {run_id}", "run is not sealed")]
     findings: list[Finding] = []
-    for table in RUN_TABLES:
-        for row in db.conn.execute(f"SELECT * FROM {table} WHERE run_id = ?", (run_id,)):
+    queries = {t: f"SELECT * FROM {t} WHERE run_id = ?" for t in RUN_TABLES}
+    for table in FILE_RECORD_TABLES:  # signatures, PE details, YARA matches, risk levels
+        queries[table] = (
+            f"SELECT t.* FROM {table} t JOIN file_records f ON f.id = t.file_record_id"
+            " WHERE f.run_id = ?"
+        )
+    for table, sql in queries.items():
+        for row in db.conn.execute(sql, (run_id,)):
             if compute_row_hash(table, row) != row["row_hash"]:
                 findings.append(
                     Finding("row_hash", f"{table}#{row['id']}", "content does not match row_hash")

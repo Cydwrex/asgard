@@ -1,8 +1,8 @@
 # Asgard Kullanım Kılavuzu
 
-*Dijital Adli Bilişim ve Yazılım Bütünlüğü Analizcisi · sürüm 0.3.1*
+*Dijital Adli Bilişim ve Yazılım Bütünlüğü Analizcisi · sürüm 0.4.0*
 
-Bu kılavuz, Asgard'ın altı analiz modülünün nasıl kullanılacağını ve sonuçlarının
+Bu kılavuz, Asgard'ın sekiz modülünün nasıl kullanılacağını ve sonuçlarının
 nasıl okunacağını örneklerle anlatır. Örneklerdeki çıktılar uygulamanın Türkçe
 arayüzünden alınmıştır; özet değerleri (hash) kısaltılmıştır.
 
@@ -22,11 +22,13 @@ arayüzünden alınmıştır; özet değerleri (hash) kısaltılmıştır.
 7. Dijital İmza (Modül D)
 8. Üstveri Analizi (Modül E)
 9. YARA Tarayıcı (Modül F)
-10. Analiz Geçmişi ve veritabanı doğrulama
-11. Raporlar
-12. Ayarlar
-13. Sık sorulan sorular ve sorun giderme
-14. Sözlük
+10. Risk Değerlendirme (Modül G)
+11. Klasör İzleme (Modül H)
+12. Analiz Geçmişi ve veritabanı doğrulama
+13. Raporlar
+14. Ayarlar
+15. Sık sorulan sorular ve sorun giderme
+16. Sözlük
 
 ---
 
@@ -97,9 +99,9 @@ dener ve sonunda `Self-check passed.` yazar.
 
 | Bölge | Ne işe yarar |
 |---|---|
-| **Sol menü** | Gösterge Paneli, *ANALİZ* başlığı altındaki altı modül, *KAYITLAR* altında Analiz Geçmişi ve Raporlar. |
+| **Sol menü** | Gösterge Paneli, *ANALİZ* başlığı altındaki sekiz modül, *KAYITLAR* altında Analiz Geçmişi ve Raporlar. |
 | **Sağ üst** | **Hakkında** ve **Ayarlar** (dişli simgesi). |
-| **Gösterge Paneli** | Hızlı işlem düğmeleri, toplam sayılar, A–F modül kartları, son karşılaştırma grafiği ve son analizler. |
+| **Gösterge Paneli** | Hızlı işlem düğmeleri, toplam sayılar, A–H modül kartları, son karşılaştırma grafiği ve son analizler. |
 | **Sonuçları temizle** | Her analiz sayfasının sağ üstündedir. Ekrandaki tabloyu, ayrıntıları ve mesajları boşaltır. **Kayıtlı analizler silinmez**; Analiz Geçmişi'nden her zaman yeniden açılabilir. |
 | **Alt durum çubuğu** | Çalışan iş, veritabanı dosyası, YARA'nın kurulu olup olmadığı ve veritabanı bütünlük durumu. |
 
@@ -347,6 +349,7 @@ imzalı mı, imzadan sonra değiştirilmiş mi, kim imzalamış, sertifika güve
 | **○ İmzasız** | Gömülü imza yok. | Birçok program ve katalogla imzalı Windows dosyaları için normal. Yayımcı bilinmiyor. |
 | **İmzadan sonra değiştirilmiş** | İçerik imzayla uyuşmuyor. | Dosyaya güvenmeyin; kaynağını araştırın. |
 | **! Güvenilmeyen** | İmza sağlam ama sertifika güvenilen köke bağlanmıyor veya süresi dolmuş. | Yayımcıyı başka yoldan doğrulayın. |
+| **Sertifikası iptal edilmiş** | Sertifika otoritesi sertifikayı iptal etmiş (yalnızca internetten sorulursa). | Dosyaya güvenmeyin. |
 | **Geçersiz** | İmza verisi bozuk. | Dosya hasarlı veya kurcalanmış olabilir. |
 | **? Desteklenmiyor** | Asgard'ın henüz denetlemediği bir imza özelliği. | Sonuç bilinmiyor, geçerli sayılmaz. |
 
@@ -365,7 +368,17 @@ köküne bağlanıyor. Bu, dosyanın güvenli olduğunu değil, kimin yayımlad�
 Veren: CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, …
 ```
 
-**Sınırlar:** iptal listeleri (CRL/OCSP) denetlenmez; yalnızca ilk imza doğrulanır.
+**Sertifika iptali.** Bir sertifika otoritesi, örneğin anahtarı çalınan bir sertifikayı
+süresi dolmadan iptal edebilir. *Sertifikaların iptal edilip edilmediğini internetten de
+sor* kutusunu işaretlerseniz Asgard bunu otoritenin sunucusuna (OCSP, olmazsa CRL) sorar:
+
+- Kutu her zaman kapalı başlar; işaretlemezseniz Asgard internete bağlanmaz.
+- Otorite hangi sertifikanın sorulduğunu görür. Dosyalarınız gönderilmez.
+- Yanıt alınamazsa imza **Geçerli** kalır, ama ayrıntılarda ve üstteki mesajda iptal
+  durumunun bilinmediği yazar.
+- Doğrulanmış zaman damgası iptal tarihinden önceyse imza geçerli kalır.
+
+**Sınırlar:** yalnızca ilk imza doğrulanır; zaman damgası sertifikasının iptali sorulmaz.
 Katalogla imzalanan Windows sistem dosyaları "İmzasız" görünür.
 
 ---
@@ -454,7 +467,94 @@ uygulamanın geri kalanı normal çalışır. (Windows ve Linux paketlerinde kur
 
 ---
 
-## 10. Analiz Geçmişi ve veritabanı doğrulama
+## 10. Risk Değerlendirme (Modül G)
+
+**Ne işe yarar?** İmza, YARA ve değişiklik denetimlerini tek seferde yapar ve her
+dosyaya tek bir düzey verir: **düşük**, **orta** veya **yüksek**. Teknik sonuçları tek
+tek yorumlamadan önce hangi dosyaya bakmanız gerektiğini gösterir.
+
+**Adım adım**
+
+1. *Konum* olarak dosya veya klasör seçin. Programların imzası her zaman denetlenir.
+2. İsterseniz *YARA kuralları* ve *Karşılaştır* alanında bir referans seçin. Ne kadar
+   çok denetim seçilirse sonuç o kadar anlamlı olur.
+3. **Değerlendir**'e basın. En riskli dosyalar en üstte listelenir. Bir satır seçince
+   **Neden** bölümü düzeyin gerekçelerini gösterir.
+
+| Düzey | Ne zaman verilir |
+|---|---|
+| **▲ Yüksek** | Bir güçlü uyarı ya da iki uyarı var. |
+| **! Orta** | Bir uyarı ya da iki ipucu var. |
+| **✓ Düşük** | Denetimler dikkat çeken bir şey bulmadı. Güvenli olduğunu kanıtlamaz. |
+| **? Bilinmiyor** | Dosya okunamadı, bir denetim başarısız oldu ya da hiçbir denetim bu dosyaya uygulanamadı. |
+
+| Ağırlık | Örnekler |
+|---|---|
+| Güçlü uyarı | İmzalandıktan sonra değiştirilmiş; sertifikası iptal edilmiş; ciddi olarak işaretlenmiş YARA kuralı. |
+| Uyarı | Güvenilmeyen veya bozuk imza; YARA kuralı eşleşti; referanstan beri değişen program. |
+| İpucu | İmzasız program; yeni dosya; değişen belge. |
+
+YARA kurallarının ağırlığı kuralın `severity` (`info`, `low`, `medium`, `high`,
+`critical`) veya `score` (0-100) bilgisinden alınır; ikisi de yoksa eşleşme uyarı sayılır.
+
+**Örnek**
+
+```
+Dosya: tatil.jpg
+Risk düzeyi: ! Orta
+
+■ Neden
+• İmzasız bir program: yayımcısı bilinmiyor. (ipucu)
+• Yeni: referansta yok. (ipucu)
+```
+
+*Nasıl okunur?* Adı resim gibi görünen bu dosya aslında imzasız bir programdır ve
+referans alındıktan sonra eklenmiştir. Tek başına küçük olan iki işaret birlikte
+bakmaya değer.
+
+---
+
+## 11. Klasör İzleme (Modül H)
+
+**Ne işe yarar?** Seçtiğiniz klasörleri düzenli aralıklarla kendiliğinden denetler;
+bir dosya değişince, silinince veya eklenince haber verir.
+
+**Adım adım**
+
+1. Klasörü ve aralığı (dakikada bir ile günde bir arası) seçip **İzlemeye başla**'ya
+   basın. Asgard klasörün şu anki durumunu kaydeder.
+2. Değişiklik bulunursa bildirim çıkar ve klasörün durumu **Değişiklik var** olur.
+   Satırı seçince değişen dosyalar listelenir.
+3. Değişikliği siz yaptıysanız **Değişiklikleri kabul et**'e basın. Karşılaştırma
+   bundan sonra yeni duruma göre yapılır.
+
+| Düğme | Ne yapar |
+|---|---|
+| Şimdi denetle | Aralığı beklemeden denetler. |
+| Değişiklikleri kabul et | Şu anki durumu yeni karşılaştırma noktası yapar. |
+| Duraklat / Sürdür | Denetimi geçici olarak durdurur. |
+| İzlemeyi bırak | Klasörü listeden çıkarır; kayıtlı analizler silinmez. |
+
+**Bilmeniz gerekenler**
+
+- İzleme yalnızca **Asgard açıkken** çalışır. Klasör izlenirken pencereyi kapatırsanız
+  Asgard sorar: *Arka planda izlemeyi sürdür* derseniz sistem tepsisinde (saatin
+  yanında) çalışmaya devam eder. Bilgisayarı yeniden başlatınca Asgard'ı açmanız
+  gerekir; süresi geçmiş denetimler o zaman hemen yapılır.
+- Sistem tepsisi olmayan masaüstlerinde (ör. eklentisiz GNOME) bildirim yalnızca
+  Asgard penceresinde görünür ve pencere kapanınca izleme durur.
+- Aynı değişiklik bir kez bildirilir. İki denetim arasında değişip eski hâline dönen
+  bir dosya fark edilmez.
+- Yalnızca zaman damgası veya izin değişirse haber verilmez; bunlar için Dosya
+  Bütünlüğü'nü kullanın.
+- Klasör silinir ya da sürücü çıkarılırsa tüm dosyalar "silindi" sayılmaz; durum
+  **Klasöre erişilemiyor** olur.
+- Her uyarı, Analiz Geçmişi'nde mühürlü bir analiz olarak saklanır ve raporlanabilir.
+  Değişiklik bulunmayan denetimler veritabanını büyütmemek için kaydedilmez.
+
+---
+
+## 12. Analiz Geçmişi ve veritabanı doğrulama
 
 Her analiz benzersiz bir kimlikle kaydedilir. **Analiz Geçmişi** sayfasında bir
 analiz seçince parametreleri, özeti ve denetim izi görünür.
@@ -473,7 +573,7 @@ olarak görürsünüz. Sorun bulunursa veritabanı Asgard dışında değiştiri
 
 ---
 
-## 11. Raporlar
+## 13. Raporlar
 
 1. **Raporlar** sayfasında tamamlanmış bir analiz seçin.
 2. Biçimleri işaretleyin: **PDF** (okumak ve yazdırmak için), **JSON** (makinelerin
@@ -486,7 +586,7 @@ değiştirilmediğini gösterir. Raporlar şimdilik İngilizcedir.
 
 ---
 
-## 12. Ayarlar
+## 14. Ayarlar
 
 | Sekme | Ayar | Açıklama |
 |---|---|---|
@@ -502,7 +602,7 @@ Analiz ayarları yalnızca yeni analizlere uygulanır.
 
 ---
 
-## 13. Sık sorulan sorular ve sorun giderme
+## 15. Sık sorulan sorular ve sorun giderme
 
 **Bir dosyayı açıp hiçbir şey değiştirmeden kaydettim; neden "Üstveri Değişti"?**
 Kaydetme, içerik aynı kalsa bile değiştirilme zamanını günceller. İçerik özeti aynı
@@ -535,7 +635,7 @@ konumundadır. `--self-check` komutunun çıktısıyla birlikte paylaşın.
 
 ---
 
-## 14. Sözlük
+## 16. Sözlük
 
 | Terim | Açıklama |
 |---|---|

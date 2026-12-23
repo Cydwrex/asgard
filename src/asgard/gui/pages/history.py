@@ -25,6 +25,7 @@ RUN_TYPE_LABELS = {
     "metadata": N_("Metadata"),
     "signature": N_("Signature"),
     "yara": N_("YARA scan"),
+    "risk": N_("Risk assessment"),
 }
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from asgard.config.settings import Settings, SettingsStore
+from asgard.gui.monitoring import MonitorController
 from asgard.gui.workers import JobFunction, ServiceJob, start_job
 from asgard.storage.database import Database
 
@@ -26,6 +27,7 @@ class AppContext(QObject):
         self.settings: Settings = store.load()
         self.current_job: ServiceJob | None = None
         self._ensure_database()
+        self.monitoring = MonitorController(self)
 
     # --------------------------------------------------------------- settings
 
@@ -45,6 +47,7 @@ class AppContext(QObject):
         self.settings = settings.validated()
         self._ensure_database()
         self.settings_changed.emit()
+        self.monitoring.reload()  # another database has its own monitored folders
         self.data_changed.emit()
         if self.settings.language != old_language:
             self.language_changed.emit(self.settings.language)

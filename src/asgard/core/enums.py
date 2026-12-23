@@ -55,6 +55,16 @@ class RunType(StrEnum):
     METADATA = "metadata"
     SIGNATURE = "signature"
     YARA = "yara"
+    RISK = "risk"
+
+
+class RiskLevel(StrEnum):
+    """Combined risk level of one file."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    UNKNOWN = "unknown"  # nothing could be checked; never reported as low
 
 
 class RunStatus(StrEnum):

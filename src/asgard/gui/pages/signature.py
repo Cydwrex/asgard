@@ -5,11 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QModelIndex, Qt
-from PySide6.QtWidgets import QLabel, QPlainTextEdit, QPushButton, QSplitter, QWidget
+from PySide6.QtWidgets import QCheckBox, QLabel, QPlainTextEdit, QPushButton, QSplitter, QWidget
 
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
-from asgard.gui.explain import section, signature_meaning
+from asgard.gui.explain import revocation_text, section, signature_meaning
 from asgard.gui.i18n import N_, tr
 from asgard.gui.models import ROW_ROLE, Column, RowTableModel
 from asgard.gui.pages.base import Page, make_table
@@ -26,7 +26,7 @@ from asgard.storage.database import Database
 LIMITS_NOTE = N_(
     "Embedded Authenticode signatures are verified by Asgard itself, the same way on Windows "
     "and every Linux, against Microsoft's root list (mscerts). Catalog-signed Windows system "
-    "files show as 'not signed'. Revocation (CRL/OCSP) is not checked, and only the first "
+    "files show as 'not signed'. Only the first "
     "signature is verified (nested ones are counted). Unimplemented formats show as "
     "'unsupported', never as valid. 'Not signed' is an observation, not a verdict."
 )
@@ -54,6 +54,7 @@ SIGNATURE_SUMMARY = {
     "not_signed": N_("No signature; publisher unknown."),
     "invalid_digest": N_("Changed after signing!"),
     "untrusted": N_("Signed, but the certificate is not trusted."),
+    "revoked": N_("Signed with a withdrawn certificate!"),
     "invalid": N_("Signature damaged; cannot be checked."),
     "unsupported": N_("Signature type not supported; result unknown."),
     "not_pe": N_("Not a program file."),
@@ -86,6 +87,7 @@ def describe_signature(item: SignatureItem) -> str:
                 ),
             ],
         ),
+        *section(tr("Withdrawn certificates (revocation)"), [revocation_text(r.revocation.value)]),
         "■ " + tr("Technical details"),
         tr("Signer: {value}", value=r.signer_subject or dash),
         tr("Issuer: {value}", value=r.issuer or dash),
@@ -104,6 +106,19 @@ def describe_signature(item: SignatureItem) -> str:
     return "\n".join(lines)
 
 
+def revocation_box() -> QCheckBox:
+    """The online check is always the user's choice: it contacts outside servers."""
+    box = QCheckBox(tr("Also ask online whether the certificates were withdrawn (revoked)"))
+    box.setToolTip(
+        tr(
+            "Needs an internet connection. Asgard asks the certificate authority named in the "
+            "certificate, so the authority sees which certificate is being checked. Files are "
+            "never sent."
+        )
+    )
+    return box
+
+
 class SignaturePage(Page):
     """Check Authenticode signatures of EXE/DLL files."""
 
@@ -120,6 +135,8 @@ class SignaturePage(Page):
         note.setWordWrap(True)
         note.setObjectName("PageSubtitle")
         card.body.addWidget(note)
+        self.revocation = revocation_box()
+        card.body.addWidget(self.revocation)
         self.run_button = QPushButton(tr("Check signatures"))
         self.run_button.setObjectName("Primary")
         self.run_button.clicked.connect(self.start)
@@ -174,9 +191,10 @@ class SignaturePage(Page):
             self.banner.show_message("warning", tr("Choose a file or folder first."))
             return
         options = self.context.settings.scan_options()
+        online = self.revocation.isChecked()
 
         def work(db: Database, cancel: CancellationToken, progress: Any) -> SignatureOutcome:
-            return SignatureService(db, scan_options=options).analyze(
+            return SignatureService(db, scan_options=options, check_revocation=online).analyze(
                 target, cancel=cancel, progress=progress
             )
 
@@ -198,12 +216,17 @@ class SignaturePage(Page):
         text = ", ".join(f"{n} {status_style(s).label}" for s, n in sorted(statuses.items()))
         bad = sum(
             statuses.get(s, 0)
-            for s in ("invalid_digest", "invalid", "untrusted", "unsupported", "error")
+            for s in ("invalid_digest", "revoked", "invalid", "untrusted", "unsupported", "error")
         )
-        self.banner.show_message(
-            "warning" if bad else "info",
-            tr("{count} files: {details}.", count=len(outcome.items), details=text),
-        )
+        message = tr("{count} files: {details}.", count=len(outcome.items), details=text)
+        unanswered = outcome.run.summary.get("revocation", {}).get("unknown", 0)
+        if unanswered:
+            message += " " + tr(
+                "For {count} of them the certificate authority gave no usable answer about "
+                "withdrawn certificates.",
+                count=unanswered,
+            )
+        self.banner.show_message("warning" if bad or unanswered else "info", message)
 
     def _show_detail(self, current: QModelIndex, _previous: QModelIndex) -> None:
         row = current.data(ROW_ROLE) if current.isValid() else None

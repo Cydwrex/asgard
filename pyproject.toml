@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asgard"
-version = "0.3.1"
+version = "0.4.0"
 description = "Digital Forensics & Software Integrity Analyzer (education / lab use)"
 readme = "README.md"
 license = { text = "MIT" }
@@ -101,7 +101,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "Analysis modules are independent of each other"
 type = "independence"
-modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence", "asgard.modules.version_compare", "asgard.modules.signature", "asgard.modules.yara_scan"]
+modules = ["asgard.modules.integrity", "asgard.modules.metadata", "asgard.modules.evidence", "asgard.modules.version_compare", "asgard.modules.signature", "asgard.modules.yara_scan", "asgard.modules.risk"]
 
 [[tool.importlinter.contracts]]
 name = "Analysis modules never touch the database"

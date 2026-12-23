@@ -7,13 +7,16 @@ from typing import Any
 from PySide6.QtCore import QObject, QSize, Qt, QThreadPool, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QStackedWidget,
+    QSystemTrayIcon,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -23,6 +26,7 @@ from asgard import APP_NAME, __version__
 from asgard.config.settings import SettingsStore
 from asgard.core.progress import CancellationToken
 from asgard.gui.context import AppContext
+from asgard.gui.explain import monitor_message
 from asgard.gui.i18n import N_, set_language, tr
 from asgard.gui.icons import app_icon, gear_icon, info_icon, logo_pixmap
 from asgard.gui.pages.about import AboutPage
@@ -32,12 +36,15 @@ from asgard.gui.pages.evidence import EvidencePage
 from asgard.gui.pages.file_integrity import FileIntegrityPage
 from asgard.gui.pages.history import HistoryPage
 from asgard.gui.pages.metadata import MetadataPage
+from asgard.gui.pages.monitoring import MonitoringPage
 from asgard.gui.pages.reports import ReportsPage
+from asgard.gui.pages.risk import RiskPage
 from asgard.gui.pages.settings import SettingsPage
 from asgard.gui.pages.signature import SignaturePage
 from asgard.gui.pages.software_comparison import SoftwareComparisonPage
 from asgard.gui.pages.yara import YaraPage
 from asgard.gui.theme.tokens import COLORS, STATUS_STYLES
+from asgard.services.monitor_service import MonitorCheck
 from asgard.services.yara_service import yara_available
 from asgard.storage.database import Database
 from asgard.storage.verify import IntegrityReport, verify_database
@@ -50,6 +57,8 @@ PAGE_NAMES = (
     "Metadata Analysis",
     "Digital Signature",
     "YARA Scanner",
+    "Risk Assessment",
+    "Folder Monitoring",
     "Analysis History",
     "Reports",
     "Settings",
@@ -60,7 +69,8 @@ PAGE_NAMES = (
 NAV_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("", ("Dashboard",)),
     (N_("ANALYSIS"), ("File Integrity", "Software Comparison", "Evidence Analysis",
-                      "Metadata Analysis", "Digital Signature", "YARA Scanner")),
+                      "Metadata Analysis", "Digital Signature", "YARA Scanner",
+                      "Risk Assessment", "Folder Monitoring")),
     (N_("RECORDS"), ("Analysis History", "Reports")),
 )  # fmt: skip
 """Sidebar groups: an optional section heading and the pages under it."""
@@ -75,6 +85,8 @@ PAGE_TITLES = {
     "Metadata Analysis": N_("Metadata Analysis"),
     "Digital Signature": N_("Digital Signature"),
     "YARA Scanner": N_("YARA Scanner"),
+    "Risk Assessment": N_("Risk Assessment"),
+    "Folder Monitoring": N_("Folder Monitoring"),
     "Analysis History": N_("Analysis History"),
     "Reports": N_("Reports"),
     "Settings": N_("Settings"),
@@ -125,6 +137,8 @@ class MainWindow(QMainWindow):
             "Software Comparison": SoftwareComparisonPage(context),
             "Digital Signature": SignaturePage(context),
             "YARA Scanner": YaraPage(context),
+            "Risk Assessment": RiskPage(context),
+            "Folder Monitoring": MonitoringPage(context),
             "Settings": SettingsPage(context),
             "About": AboutPage(context),
         }
@@ -141,6 +155,8 @@ class MainWindow(QMainWindow):
             label.setTextFormat(Qt.TextFormat.PlainText)
         self.statusBar().addPermanentWidget(self.db_label)
         self._show_database_path()
+        self.monitor_label = QLabel()
+        self.statusBar().addPermanentWidget(self.monitor_label)
         yara_ok, yara_reason = yara_available()
         self.yara_label = QLabel(tr("YARA: available") if yara_ok else tr("YARA: not installed"))
         self.yara_label.setToolTip(yara_reason)
@@ -154,6 +170,10 @@ class MainWindow(QMainWindow):
         context.job_finished.connect(self._job_finished)
         context.data_changed.connect(self._refresh_current)
         context.settings_changed.connect(self._show_database_path)
+        self._build_tray()
+        context.monitoring.state_changed.connect(self._monitoring_changed)
+        context.monitoring.checked.connect(self._monitor_checked)
+        context.monitoring.start()
         self.show_page(0)
         if verify_on_start:
             self.verify_database()
@@ -164,7 +184,7 @@ class MainWindow(QMainWindow):
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
         sidebar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        sidebar.setFixedWidth(250)
+        sidebar.setFixedWidth(258)
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(0, 18, 0, 12)
         side.setSpacing(4)
@@ -244,6 +264,95 @@ class MainWindow(QMainWindow):
 
     def _show_database_path(self) -> None:
         self.db_label.setText(tr("Database: {path}", path=self.context.database_path))
+
+    # ------------------------------------------------------------- monitoring
+
+    def _build_tray(self) -> None:
+        """Tray icon: shows alerts, and keeps Asgard reachable while its window is closed."""
+        self._quitting = False
+        self.tray = QSystemTrayIcon(app_icon(), self)
+        self.tray.setToolTip(APP_NAME)
+        self._tray_menu = QMenu(self)
+        self._tray_menu.addAction(tr("Open Asgard"), self.restore)
+        self._tray_menu.addAction(tr("Quit"), self.quit)
+        self.tray.setContextMenu(self._tray_menu)
+        self.tray.activated.connect(self._tray_activated)
+        self.tray.messageClicked.connect(self._open_monitoring)
+
+    def _tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason is not QSystemTrayIcon.ActivationReason.Context:
+            self.restore()
+
+    def _open_monitoring(self) -> None:
+        self.restore()
+        self.open_page("Folder Monitoring")
+
+    def _monitoring_changed(self) -> None:
+        active = self.context.monitoring.active_count
+        self.monitor_label.setText(
+            tr("Watching {count} folder(s)", count=active) if active else ""
+        )
+        self.tray.setVisible(bool(active) and QSystemTrayIcon.isSystemTrayAvailable())
+
+    def _monitor_checked(self, check: MonitorCheck) -> None:
+        """Tell the user about news, wherever the window is."""
+        if check.run_id is not None and self.current_page_name() == "Dashboard":
+            self._refresh_current()
+        if not check.is_news:
+            return
+        text = monitor_message(check.status.value, check.counts, check.monitor.root_path)
+        good = check.status.value == "unchanged"
+        if self.tray.isVisible():
+            icon = QSystemTrayIcon.MessageIcon
+            title = tr("Folder unchanged again") if good else tr("Folder Monitoring")
+            self.tray.showMessage(title, text, icon.Information if good else icon.Warning)
+        if self.current_page_name() != "Folder Monitoring":
+            page = self.stack.currentWidget()
+            if isinstance(page, Page):
+                page.banner.show_message("success" if good else "warning", text)
+        QApplication.alert(self)
+
+    def restore(self) -> None:
+        """Bring the window back from the tray."""
+        QApplication.setQuitOnLastWindowClosed(True)
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def quit(self) -> None:
+        """Quit from the tray menu, asking first if an analysis runs."""
+        self._quitting = True
+        if self.close():
+            QApplication.quit()
+        self._quitting = False
+
+    def _stay_in_tray(self) -> bool | None:
+        """Ask what closing means while folders are watched; ``None`` = do not close."""
+        box = QMessageBox(
+            QMessageBox.Icon.Question,
+            APP_NAME,
+            tr(
+                "Asgard is watching {count} folder(s). If you quit, nobody checks them until "
+                "you open Asgard again.",
+                count=self.context.monitoring.active_count,
+            ),
+            parent=self,
+        )
+        stay = box.addButton(tr("Keep watching in the background"), box.ButtonRole.AcceptRole)
+        leave = box.addButton(tr("Quit"), box.ButtonRole.DestructiveRole)
+        cancel = box.addButton(tr("Cancel"), box.ButtonRole.RejectRole)
+        box.setDefaultButton(stay)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is stay:
+            return True
+        return False if box.clickedButton() is leave else None
+
+    def retire(self) -> None:
+        """Stop background work of a window that is being replaced or closed."""
+        self.context.monitoring.stop()
+        self.tray.hide()
 
     def verify_database(self) -> None:
         """Check the audit chain, row hashes and sealed runs in the background."""
@@ -329,7 +438,15 @@ class MainWindow(QMainWindow):
             current.refresh()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        """Ask before closing while an analysis runs; cancel it if the user agrees."""
+        """Ask before closing while folders are watched or an analysis runs."""
+        if self.tray.isVisible() and not self._quitting:
+            stay = self._stay_in_tray()
+            if stay is not False:
+                event.ignore()
+                if stay:
+                    QApplication.setQuitOnLastWindowClosed(False)
+                    self.hide()
+                return
         if self.context.busy:
             answer = QMessageBox.question(
                 self, APP_NAME,
@@ -340,7 +457,8 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
             self.context.cancel_job()
-            QThreadPool.globalInstance().waitForDone(10_000)
+        self.retire()
+        QThreadPool.globalInstance().waitForDone(10_000)
         event.accept()
 
 
@@ -367,6 +485,7 @@ class WindowManager(QObject):
         context.language_changed.connect(self._language_changed)
         window.open_page(page)
         if old is not None:
+            old.retire()
             window.setGeometry(old.geometry())
             if old.isMaximized():
                 window.showMaximized()

@@ -54,6 +54,10 @@ MODULE_TILES = (
      "Metadata Analysis"),
     ("F", N_("YARA Scanner"), N_("Match files against YARA rules (optional)."),
      "YARA Scanner"),
+    ("G", N_("Risk Assessment"), N_("One risk level per file: low, medium or high."),
+     "Risk Assessment"),
+    ("H", N_("Folder Monitoring"), N_("Watch folders and be told when files change."),
+     "Folder Monitoring"),
 )  # fmt: skip
 """Letter, title, one-line description and target page of each module tile."""
 
@@ -72,7 +76,7 @@ class ModuleTile(QPushButton):
         super().__init__(parent)
         self.setObjectName("ModuleTile")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setMinimumHeight(90)
+        self.setMinimumHeight(112)
         row = QHBoxLayout(self)
         row.setContentsMargins(14, 10, 14, 10)
         row.setSpacing(12)
@@ -84,6 +88,7 @@ class ModuleTile(QPushButton):
         words.setSpacing(2)
         self.title_label = QLabel(title)
         self.title_label.setObjectName("TileTitle")
+        self.title_label.setWordWrap(True)
         self.text_label = QLabel(text)
         self.text_label.setObjectName("TileText")
         self.text_label.setWordWrap(True)
@@ -141,7 +146,7 @@ class DashboardPage(Page):
             tile = ModuleTile(letter, tr(name), description)
             tile.clicked.connect(lambda _checked=False, p=page: self.navigate.emit(p))
             self.tiles[page] = tile
-            grid.addWidget(tile, i // 3, i % 3)
+            grid.addWidget(tile, i // 4, i % 4)
         modules.body.addLayout(grid)
         body.addWidget(modules)
 

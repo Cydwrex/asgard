@@ -72,6 +72,18 @@ STATUS_STYLES: dict[str, StatusStyle] = {
     "invalid": StatusStyle("Invalid", "#B4232C", "✕"),
     "unsupported": StatusStyle("Unsupported", "#8A5300", "?"),
     "not_pe": StatusStyle("Not a PE file", "#545D74", "•"),
+    "revoked": StatusStyle("Revoked certificate", "#B4232C", "✕"),
+    # risk levels
+    "low": StatusStyle("Low", "#116B2E", "✓"),
+    "medium": StatusStyle("Medium", "#8A5300", "!"),
+    "high": StatusStyle("High", "#B4232C", "▲"),
+    "unknown": StatusStyle("Unknown", "#545D74", "?"),
+    # folder monitoring
+    "waiting": StatusStyle("Watching", "#1F45C4", "◉"),
+    "checking": StatusStyle("Checking…", "#1F45C4", "▶"),
+    "changes_found": StatusStyle("Changes found", "#B4232C", "!"),
+    "unavailable": StatusStyle("Folder not reachable", "#8A5300", "?"),
+    "paused": StatusStyle("Paused", "#545D74", "■"),
     # YARA
     "matched": StatusStyle("Rule matched", "#8A5300", "!"),
     "no_match": StatusStyle("No match", "#545D74", "○"),

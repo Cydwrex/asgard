@@ -20,7 +20,7 @@ packages; build it locally with `python packaging/build_guide.py`.
 | 5 | Evidence + reporting (PDF / JSON / CSV) | Done |
 | 6 | Version comparison, PE, digital signatures | Done |
 | 7 | YARA (optional) | Done |
-| 8 | Hardening and packaging | **In review** |
+| 8 | Hardening and packaging | Done |
 
 Start the GUI with `asgard` (or `python -m asgard`). The sidebar holds the
 Dashboard and the nine module and record pages; Settings (gear) and About sit
@@ -160,6 +160,22 @@ with Database("asgard.db") as db:
   Windows (`asgard.exe` GUI and `asgard-cli.exe` console twin) and Linux. CI
   builds both, runs `--self-check` on the built program and keeps the archives
   as workflow artifacts for 14 days. Third-party licenses: `NOTICE.md`.
+
+## What 0.4.0 adds
+
+- `asgard.modules.risk` (G) - one level per file (low, medium, high, unknown) from
+  signature, YARA and change results. Fixed, documented rules; every level lists its
+  reasons. A failed or missing check gives "unknown", never "low". YARA rules can set
+  their weight with `severity` or `score` metadata.
+- Folder monitoring (H) - `MonitorService` checks folders against a recorded state at
+  an interval while Asgard is open (also from the system tray). News is reported once;
+  only checks with news store a sealed run.
+- Optional online revocation check for signatures (OCSP, then CRL), off by default.
+  Answers must be signed by the CA and current, anything else is "unknown".
+- A run's signature, PE, YARA and risk rows are now also re-hashed before a report is
+  made from it (before, only the whole-database check did that).
+- Database schema version 2 (new tables only; existing databases are upgraded when
+  opened). Older Asgard versions should not open an upgraded database.
 
 ### Packaged builds
 

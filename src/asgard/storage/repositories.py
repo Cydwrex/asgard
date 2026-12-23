@@ -18,6 +18,7 @@ from asgard.core.enums import (
     IntegrityStatus,
     ReadStatus,
     ReportFormat,
+    RiskLevel,
     RunStatus,
     RunType,
 )
@@ -782,3 +783,153 @@ class YaraRepository:
             )
             for r in rows
         ]  # fmt: skip
+
+
+@dataclass(frozen=True, slots=True)
+class RiskRow:
+    """A row of ``risk_results`` with the file path."""
+
+    rel_path: str
+    level: RiskLevel
+    factors: list[dict[str, Any]]
+
+
+class RiskRepository:
+    """Risk levels (``risk_results``) linked to file records."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def add_many(self, run_id: str, results: Mapping[str, Mapping[str, Any]]) -> int:
+        """Store ``{rel_path: RiskAssessment.as_row()}`` for records of ``run_id``."""
+        with self._db.transaction() as tx:
+            ids = _ids_for_run(tx, run_id)
+            for rel_path, r in sorted(results.items()):
+                if rel_path not in ids:
+                    raise IntegrityViolationError(f"no file record for {rel_path} in {run_id}")
+                insert_hashed(tx, "risk_results", {
+                    "file_record_id": ids[rel_path], "level": r["level"],
+                    "factors_json": r["factors_json"],
+                })  # fmt: skip
+        return len(results)
+
+    def list_for_run(self, run_id: str) -> list[RiskRow]:
+        """Risk levels of a run ordered by path."""
+        rows = self._db.conn.execute(
+            "SELECT k.*, f.rel_path FROM risk_results k"
+            " JOIN file_records f ON f.id = k.file_record_id WHERE f.run_id = ?"
+            " ORDER BY f.rel_path",
+            (run_id,),
+        ).fetchall()
+        return [
+            RiskRow(r["rel_path"], RiskLevel(r["level"]), json.loads(r["factors_json"]))
+            for r in rows
+        ]
+
+
+@dataclass(frozen=True, slots=True)
+class MonitorRow:
+    """A row of ``monitors``: one folder that is checked at regular intervals."""
+
+    id: int
+    root_path: str
+    baseline_run_id: str
+    interval_minutes: int
+    enabled: bool
+    created_at: str
+    last_checked_at: str | None
+    last_status: str | None  # MonitorStatus value
+    last_counts: dict[str, int]
+    last_diff_digest: str | None
+    last_run_id: str | None  # run that recorded the current differences
+
+
+_MONITOR_COLUMNS = frozenset(
+    {"baseline_run_id", "enabled", "last_checked_at", "last_status", "last_counts_json",
+     "last_diff_digest", "last_run_id"}
+)  # fmt: skip
+
+
+class MonitorRepository:
+    """Folder monitoring settings and state.
+
+    These rows are settings, not evidence: they may change and are not sealed. Every
+    alert is a sealed run of its own plus an audit entry.
+    """
+
+    def __init__(self, db: Database, audit: AuditLog) -> None:
+        self._db = db
+        self._audit = audit
+
+    def add(self, root_path: str, baseline_run_id: str, interval_minutes: int) -> int:
+        """Store a new, enabled monitor."""
+        now = utc_now_iso()
+        with self._db.transaction() as tx:
+            cursor = tx.execute(
+                "INSERT INTO monitors (root_path, baseline_run_id, interval_minutes, enabled,"
+                " created_at, last_checked_at) VALUES (?, ?, ?, 1, ?, ?)",
+                (safe_text(root_path), baseline_run_id, interval_minutes, now, now),
+            )
+            monitor_id = int(cursor.lastrowid or 0)
+            self._audit.append(
+                AuditEvent.MONITOR_ADDED,
+                {"monitor_id": monitor_id, "root_path": root_path,
+                 "baseline_run_id": baseline_run_id, "interval_minutes": interval_minutes},
+                conn=tx,
+            )  # fmt: skip
+        return monitor_id
+
+    def list(self) -> list[MonitorRow]:
+        """All monitors in the order they were added."""
+        rows = self._db.conn.execute("SELECT * FROM monitors ORDER BY id").fetchall()
+        return [self._to_row(r) for r in rows]
+
+    def get(self, monitor_id: int) -> MonitorRow | None:
+        """One monitor, or ``None`` if it was removed."""
+        r = self._db.conn.execute("SELECT * FROM monitors WHERE id = ?", (monitor_id,)).fetchone()
+        return None if r is None else self._to_row(r)
+
+    def update(
+        self,
+        monitor_id: int,
+        values: Mapping[str, Any],
+        event: str | None = None,
+        payload: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Change columns of one monitor; with ``event`` also write an audit entry."""
+        unknown = set(values) - _MONITOR_COLUMNS
+        if unknown:
+            raise KeyError(f"unknown monitor columns: {sorted(unknown)}")
+        assignments = ", ".join(f"{name} = :{name}" for name in values)
+        with self._db.transaction() as tx:
+            tx.execute(
+                f"UPDATE monitors SET {assignments} WHERE id = :id", {**values, "id": monitor_id}
+            )
+            if event is not None:
+                self._audit.append(event, {"monitor_id": monitor_id, **(payload or {})}, conn=tx)
+
+    def remove(self, monitor_id: int) -> None:
+        """Forget a monitor; its baseline and recorded runs stay."""
+        with self._db.transaction() as tx:
+            row = tx.execute(
+                "SELECT root_path FROM monitors WHERE id = ?", (monitor_id,)
+            ).fetchone()
+            if row is None:
+                return
+            tx.execute("DELETE FROM monitors WHERE id = ?", (monitor_id,))
+            self._audit.append(
+                AuditEvent.MONITOR_REMOVED,
+                {"monitor_id": monitor_id, "root_path": row["root_path"]},
+                conn=tx,
+            )
+
+    @staticmethod
+    def _to_row(r: sqlite3.Row) -> MonitorRow:
+        return MonitorRow(
+            id=int(r["id"]), root_path=r["root_path"], baseline_run_id=r["baseline_run_id"],
+            interval_minutes=int(r["interval_minutes"]), enabled=bool(r["enabled"]),
+            created_at=r["created_at"], last_checked_at=r["last_checked_at"],
+            last_status=r["last_status"],
+            last_counts=json.loads(r["last_counts_json"]) if r["last_counts_json"] else {},
+            last_diff_digest=r["last_diff_digest"], last_run_id=r["last_run_id"],
+        )  # fmt: skip

@@ -47,11 +47,12 @@ HASHED_COLUMNS: dict[str, tuple[str, ...]] = {
     "yara_matches": (
         "file_record_id", "ruleset_sha256", "rule_name", "namespace", "tags", "meta_json",
     ),
+    "risk_results": ("file_record_id", "level", "factors_json"),
 }  # fmt: skip
 
 # Tables whose rows belong to a run directly (run_id) or through file_records.
 RUN_TABLES = ("baselines", "file_records", "change_items", "version_comparisons", "evidence_items")
-FILE_RECORD_TABLES = ("pe_info", "signature_results", "yara_matches")
+FILE_RECORD_TABLES = ("pe_info", "signature_results", "yara_matches", "risk_results")
 
 
 def compute_row_hash(table: str, row: Mapping[str, Any] | sqlite3.Row) -> str:
