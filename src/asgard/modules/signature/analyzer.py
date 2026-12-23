@@ -9,7 +9,9 @@ Limits (also printed in reports):
 
 * Only **embedded** signatures are checked. Windows system files signed
   through security catalogs therefore show as ``not_signed``.
-* Certificate revocation (CRL/OCSP) is not checked.
+* Certificate revocation (OCSP/CRL) is only checked when a
+  :class:`~asgard.modules.signature.revocation.RevocationChecker` is passed in,
+  because it contacts the certificate authority over the network.
 * Only the first signature is verified; nested signatures are counted.
 * ``not_signed`` is an observation, never a verdict about the file.
 """
@@ -19,13 +21,16 @@ from __future__ import annotations
 import os
 import struct
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from asgard.core.ports import PlatformAdapter
 from asgard.core.walker import error_code_for
+
+if TYPE_CHECKING:
+    from asgard.modules.signature.revocation import RevocationChecker
 
 METHOD = "asgard-authenticode/1"
 MAX_SIGNED_BYTES = 512 * 1024 * 1024
@@ -38,10 +43,20 @@ class SignatureStatus(StrEnum):
     NOT_SIGNED = "not_signed"
     INVALID_DIGEST = "invalid_digest"  # file changed after it was signed
     UNTRUSTED = "untrusted"  # certificate chain or validity problem
+    REVOKED = "revoked"  # intact, but the CA withdrew a certificate of the chain
     INVALID = "invalid"  # signature structure could not be verified
     UNSUPPORTED = "unsupported"  # uses a feature the checker does not implement
     NOT_PE = "not_pe"
     ERROR = "error"  # file could not be read or the checker failed
+
+
+class RevocationStatus(StrEnum):
+    """Outcome of the optional online revocation check."""
+
+    NOT_CHECKED = "not_checked"  # not requested, or the signature is not valid anyway
+    GOOD = "good"
+    REVOKED = "revoked"
+    UNKNOWN = "unknown"  # no usable answer from the certificate authority
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,9 +72,10 @@ class SignatureResult:
     countersigned_at: str | None = None
     detail: str | None = None
     method: str = METHOD
+    revocation: RevocationStatus = RevocationStatus.NOT_CHECKED
 
     def as_row(self) -> dict[str, Any]:
-        """Values for ``signature_results``."""
+        """Values for ``signature_results`` (a revocation check is part of ``detail``)."""
         return {
             "status": self.status.value,
             "signer_subject": self.signer_subject,
@@ -100,11 +116,16 @@ class SignatureChecker:
         adapter: PlatformAdapter,
         trusted_roots: Iterable[bytes] = (),
         clock: Callable[[], datetime] | None = None,
+        revocation: RevocationChecker | None = None,
     ) -> None:
-        """``trusted_roots`` (PEM bytes) replace the default roots; ``clock`` is for tests."""
+        """``trusted_roots`` (PEM bytes) replace the default roots; ``clock`` is for tests.
+
+        With ``revocation`` every valid signature is also checked online.
+        """
         self._adapter = adapter
         self._roots = tuple(trusted_roots)
         self._clock = clock
+        self._revocation = revocation
 
     def check(self, path: str) -> SignatureResult:
         """Check one file. Never raises for file or signature problems."""
@@ -155,7 +176,10 @@ class SignatureChecker:
             status, problem = SignatureStatus.INVALID, f"malformed signature: {exc}"
         except Exception as exc:  # a checker bug must not stop a whole analysis
             status, problem = SignatureStatus.ERROR, f"{type(exc).__name__}: {exc}"
-        return _result(status, found, problem)
+        result = _result(status, found, problem)
+        if self._revocation is None or status is not SignatureStatus.VALID:
+            return result
+        return _with_revocation(result, self._revocation, found, now)
 
 
 def _result(status: SignatureStatus, found: Any, problem: str | None) -> SignatureResult:
@@ -172,4 +196,21 @@ def _result(status: SignatureStatus, found: Any, problem: str | None) -> Signatu
         not_after=_iso(cert.not_valid_after_utc) if cert else None,
         countersigned_at=_iso(found.signed_at),
         detail="; ".join(notes) or None,
+    )
+
+
+def _with_revocation(
+    result: SignatureResult, checker: RevocationChecker, found: Any, now: datetime | None
+) -> SignatureResult:
+    """``result`` of a valid signature after asking the certificate authorities."""
+    try:
+        answer = checker.check_chain(found.chain, found.signed_at, now)
+        state, text = answer.status, answer.detail
+    except Exception as exc:  # hostile or broken server data must not stop an analysis
+        state, text = RevocationStatus.UNKNOWN, f"{type(exc).__name__}: {exc}"
+    return replace(
+        result,
+        status=SignatureStatus.REVOKED if state is RevocationStatus.REVOKED else result.status,
+        revocation=state,
+        detail="; ".join(p for p in (result.detail, f"revocation {state.value}: {text}") if p),
     )

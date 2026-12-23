@@ -17,11 +17,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from asgard import __version__
-from asgard.core.enums import ChangeType, HashAlgorithm, ReportFormat, RunType
+from asgard.core.enums import ChangeType, HashAlgorithm, ReportFormat, RiskLevel, RunType
 from asgard.core.errors import IntegrityViolationError
 from asgard.core.models import FileRecord
 from asgard.core.session import current_actor
 from asgard.core.timeutil import ns_to_iso, utc_now_iso
+from asgard.modules.risk import factor_text
 from asgard.reporting import Report, Table, platform_notes, write_csv, write_json, write_pdf
 from asgard.storage.audit import AuditEntry, AuditEvent, AuditLog
 from asgard.storage.database import Database
@@ -32,6 +33,7 @@ from asgard.storage.repositories import (
     PeInfoRepository,
     ReportRepository,
     ReportRow,
+    RiskRepository,
     RunRepository,
     RunRow,
     SignatureRepository,
@@ -49,6 +51,7 @@ RUN_TITLES = {
     RunType.METADATA: "Metadata Analysis",
     RunType.SIGNATURE: "Digital Signature",
     RunType.YARA: "YARA Scan",
+    RunType.RISK: "Risk Assessment",
 }
 
 _WRITERS: dict[ReportFormat, Callable[[Report, str], Any]] = {
@@ -118,8 +121,13 @@ def describe_event(entry: AuditEntry) -> str:
     return ", ".join(f"{k}={v}" for k, v in sorted(p.items()))
 
 
-def signature_table(rows: list[SignatureRow]) -> Table:
+def signature_table(rows: list[SignatureRow], revocation_checked: bool = False) -> Table:
     """Table of Authenticode results."""
+    revocation = (
+        "Certificate revocation was asked online (OCSP/CRL); the answer is part of the detail."
+        if revocation_checked
+        else "Certificate revocation (CRL/OCSP) was not checked."
+    )
     return Table(
         "Digital signatures",
         [("path", "Path"), ("status", "Status"), ("signer", "Signer"), ("issuer", "Issuer"),
@@ -129,8 +137,7 @@ def signature_table(rows: list[SignatureRow]) -> Table:
           "issuer": r.issuer, "not_before": r.not_before, "not_after": r.not_after,
           "countersigned_at": r.countersigned_at, "method": r.method, "detail": r.detail}
          for r in rows],
-        note="'not_signed' is an observation, not a verdict about the file. Certificate "
-        "revocation (CRL/OCSP) is not checked.",
+        note=f"'not_signed' is an observation, not a verdict about the file. {revocation}",
         mono=frozenset({"path"}), wide=frozenset({"path", "signer", "issuer", "detail"}),
     )  # fmt: skip
 
@@ -230,6 +237,12 @@ class ReportService:
             return self._evidence_table(run), []
         if run.run_type is RunType.INTEGRITY_COMPARE:
             return self._changes_table(run), []
+        if run.run_type is RunType.RISK:
+            extra = [self._changes_table(run)] if run.parameters.get("baseline_run_id") else []
+            extra += self._pe_tables(run)
+            if run.parameters.get("rule_files"):
+                extra += self._yara_tables(run)
+            return self._risk_table(run), extra
         if run.run_type is RunType.VERSION_COMPARE and run.parameters.get("role") == "comparison":
             return self._changes_table(run), self._version_tables(run)
         records = FileRecordRepository(self._db, self._audit).list_for_run(run.id)
@@ -237,12 +250,51 @@ class ReportService:
                    ("mime", "MIME"), ("modified", "Modified (UTC)"), ("owner", "Owner"),
                    ("permissions", "Permissions"), ("sha256", "SHA-256"),
                    ("sha512", "SHA-512"), ("error", "Error")]  # fmt: skip
-        extra = self._pe_tables(run.id)
+        extra = self._pe_tables(run)
         if run.run_type is RunType.YARA:
             extra += self._yara_tables(run)
         return Table("Files", columns, [_file_row(r) for r in records],
                      mono=frozenset({"path", "sha256", "sha512"}),
                      wide=frozenset({"path", "sha256", "sha512"})), extra  # fmt: skip
+
+    def _risk_table(self, run: RunRow) -> Table:
+        """One row per file, highest level first, with the reasons."""
+        order = {
+            RiskLevel.HIGH: 0,
+            RiskLevel.MEDIUM: 1,
+            RiskLevel.UNKNOWN: 2,
+            RiskLevel.LOW: 3,
+        }
+        files = {
+            r.rel_path: r for r in FileRecordRepository(self._db, self._audit).list_for_run(run.id)
+        }
+        rows = [
+            {
+                "path": r.rel_path,
+                "level": r.level.value,
+                "reasons": "; ".join(
+                    f"{factor_text(f['code'])} [{f['weight']}]"
+                    + (f": {f['detail']}" if f["detail"] else "")
+                    for f in r.factors
+                )
+                or "none of the selected checks applies",
+                "sha256": files[r.rel_path].hashes.get(HashAlgorithm.SHA256),
+            }
+            for r in sorted(
+                RiskRepository(self._db).list_for_run(run.id),
+                key=lambda r: (order[r.level], r.rel_path),
+            )
+        ]
+        return Table(
+            "Risk levels",
+            [("path", "Path"), ("level", "Level"), ("reasons", "Reasons"), ("sha256", "SHA-256")],
+            rows,
+            note="High: a strong factor or two warnings. Medium: a warning or two hints. Low: "
+            "the checks that ran found nothing remarkable; not proof that the file is safe. "
+            "Unknown: not readable, a check failed, or no check applied.",
+            mono=frozenset({"path", "sha256"}),
+            wide=frozenset({"path", "reasons", "sha256"}),
+        )
 
     def _changes_table(self, run: RunRow) -> Table:
         baseline_id = str(
@@ -282,10 +334,10 @@ class ReportService:
             wide=frozenset({"path", "old_sha256", "new_sha256", "detail"}),
         )  # fmt: skip
 
-    def _pe_tables(self, run_id: str) -> list[Table]:
+    def _pe_tables(self, run: RunRow) -> list[Table]:
         """PE details and signature results of a run, when it has any."""
         tables: list[Table] = []
-        pe = PeInfoRepository(self._db).list_for_run(run_id)
+        pe = PeInfoRepository(self._db).list_for_run(run.id)
         if pe:
             rows = [
                 {"path": path, "machine": i["machine"], "subsystem": i["subsystem"],
@@ -304,9 +356,10 @@ class ReportService:
                  ("sections", "Sections"), ("imports", "Imported DLLs"), ("exports", "Exports")],
                 rows, mono=frozenset({"path"}), wide=frozenset({"path"}),
             ))  # fmt: skip
-        sigs = SignatureRepository(self._db).list_for_run(run_id)
+        sigs = SignatureRepository(self._db).list_for_run(run.id)
         if sigs:
-            tables.append(signature_table(sigs))
+            checked = bool(run.parameters.get("revocation_checked"))
+            tables.append(signature_table(sigs, checked))
         return tables
 
     def _yara_tables(self, run: RunRow) -> list[Table]:
@@ -374,7 +427,7 @@ class ReportService:
                 [{"path": p, **v} for p, v in sorted(sig_changes.items())],
                 mono=frozenset({"path"}), wide=frozenset({"path"}),
             ))  # fmt: skip
-        return tables + self._pe_tables(run.id)
+        return tables + self._pe_tables(run)
 
     def _evidence_table(self, run: RunRow) -> Table:
         copies = {

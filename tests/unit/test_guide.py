@@ -14,6 +14,7 @@ def test_guide_covers_every_module_and_the_clear_button() -> None:
     for heading in ("Dosya Bütünlüğü (Modül A)", "Yazılım Karşılaştırma (Modül B)",
                     "Delil Analizi (Modül C)", "Dijital İmza (Modül D)",
                     "Üstveri Analizi (Modül E)", "YARA Tarayıcı (Modül F)",
+                    "Risk Değerlendirme (Modül G)", "Klasör İzleme (Modül H)",
                     "Analiz Geçmişi", "Raporlar", "Ayarlar"):  # fmt: skip
         assert heading in text, heading
     assert "Sonuçları temizle" in text

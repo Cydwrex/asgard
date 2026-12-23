@@ -64,9 +64,9 @@ def _tamper(db: Database, sql: str, params: tuple[object, ...] = ()) -> None:
 def test_migration_is_applied_once(tmp_path: Path) -> None:
     path = tmp_path / "x.db"
     with Database(path) as first:
-        assert first.schema_version() == 1
+        assert first.schema_version() == 2
     with Database(path) as second:  # reopening must not re-run DDL
-        assert second.schema_version() == 1
+        assert second.schema_version() == 2
         assert second.integrity_check() == ["ok"]
 
 

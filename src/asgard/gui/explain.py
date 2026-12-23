@@ -402,6 +402,11 @@ SIGNATURE_MEANING = {
         "The signature itself is intact, but the certificate does not lead to a trusted "
         "root, or it had expired when the file was signed without a time stamp."
     ),
+    "revoked": N_(
+        "The signature is intact, but the certificate authority withdrew the certificate, for "
+        "example because its key was stolen, and nothing proves that the file was signed before "
+        "that. Do not trust this file."
+    ),
     "invalid": N_("The signature data is damaged or malformed and could not be checked."),
     "unsupported": N_(
         "The signature uses a feature Asgard does not check yet. The result is unknown, not valid."
@@ -417,6 +422,22 @@ SIGNATURE_MEANING = {
 def signature_meaning(status: str) -> str:
     """What a signature status means."""
     return tr(SIGNATURE_MEANING[status]) if status in SIGNATURE_MEANING else status
+
+
+REVOCATION_TEXT = {
+    "not_checked": N_("Not checked."),
+    "good": N_("The certificate authority has not withdrawn the certificates."),
+    "revoked": N_("The certificate authority has withdrawn a certificate."),
+    "unknown": N_(
+        "No usable answer from the certificate authority (no internet connection?). The "
+        "certificates may or may not have been withdrawn."
+    ),
+}
+
+
+def revocation_text(status: str) -> str:
+    """What the online revocation check found."""
+    return tr(REVOCATION_TEXT[status]) if status in REVOCATION_TEXT else status
 
 
 # ------------------------------------------------------------ YARA (module F)
@@ -534,3 +555,98 @@ def permission_line(permissions: str | None) -> str | None:
         group=who(perm[3:6]),
         other=who(perm[6:9]),
     )
+
+
+# ------------------------------------------------------------- risk (module G)
+
+RISK_MEANING = {
+    "high": N_(
+        "There is a strong warning sign, or several at once. Do not open or run this file "
+        "before you have found out why."
+    ),
+    "medium": N_(
+        "Something deserves a look. Check whether you expected this file here and in this form."
+    ),
+    "low": N_(
+        "The checks that ran found nothing remarkable. That is not proof that the file is safe."
+    ),
+    "unknown": N_(
+        "No level can be given: the file could not be read, a check failed, or none of the "
+        "selected checks applies to it. Unknown does not mean harmless."
+    ),
+}
+
+RISK_FACTORS = {
+    "read_error": N_("The file could not be read."),
+    "signature_valid": N_("Signed, and unchanged since signing."),
+    "signature_not_signed": N_("A program without a signature: the publisher is unknown."),
+    "signature_invalid_digest": N_("Changed after it was signed."),
+    "signature_revoked": N_("Signed with a certificate that was withdrawn."),
+    "signature_untrusted": N_("Signed, but the certificate is not trusted."),
+    "signature_invalid": N_("The signature is damaged."),
+    "signature_unsupported": N_("Asgard does not support this type of signature."),
+    "signature_error": N_("The signature could not be checked."),
+    "revocation_unknown": N_("It could not be found out whether the certificate was withdrawn."),
+    "yara_strong": N_("A YARA rule marked as severe matched."),
+    "yara_match": N_("A YARA rule matched."),
+    "yara_info": N_("An informational YARA rule matched (no warning)."),
+    "yara_no_match": N_("None of the YARA rules matched."),
+    "yara_problem": N_("Not scanned with YARA."),
+    "change_program_modified": N_("A program that changed since the baseline."),
+    "change_modified": N_("Changed since the baseline."),
+    "change_added": N_("New: not in the baseline."),
+    "change_metadata": N_("Same content; only details such as time or permissions changed."),
+    "change_unchanged": N_("Unchanged since the baseline."),
+    "change_error": N_("Could not be compared with the baseline."),
+}
+
+RISK_WEIGHTS = {
+    "strong": N_("strong warning"),
+    "warning": N_("warning"),
+    "hint": N_("hint"),
+    "failed": N_("not checked"),
+    "none": N_("no concern"),
+}
+
+
+def risk_meaning(level: str) -> str:
+    """What a risk level means."""
+    return tr(RISK_MEANING[level]) if level in RISK_MEANING else level
+
+
+def risk_factor(code: str) -> str:
+    """One reason for a risk level."""
+    return tr(RISK_FACTORS[code]) if code in RISK_FACTORS else code
+
+
+def risk_weight(weight: str) -> str:
+    """How much a reason counts."""
+    return tr(RISK_WEIGHTS[weight]) if weight in RISK_WEIGHTS else weight
+
+
+# --------------------------------------------------------- folder monitoring
+
+
+def monitor_counts(counts: Mapping[str, int]) -> str:
+    """``2 modified, 1 deleted``; empty without differences."""
+    parts = (
+        ("modified", N_("{count} modified")),
+        ("deleted", N_("{count} deleted")),
+        ("added", N_("{count} added")),
+        ("error", N_("{count} unreadable")),
+    )
+    return ", ".join(tr(text, count=counts[key]) for key, text in parts if counts.get(key))
+
+
+def monitor_message(status: str, counts: Mapping[str, int], folder: str) -> str:
+    """The notification text after a check."""
+    if status == "changes_found":
+        return tr("{folder}: {changes}.", folder=folder, changes=monitor_counts(counts))
+    if status == "unavailable":
+        return tr(
+            "{folder} cannot be read. It may have been deleted, moved or unplugged.",
+            folder=folder,
+        )
+    if status == "failed":
+        return tr("{folder} could not be checked. See the Folder Monitoring page.", folder=folder)
+    return tr("{folder} is back in its recorded state.", folder=folder)

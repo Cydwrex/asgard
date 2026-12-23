@@ -20,7 +20,7 @@ from asgard.gui.theme.tokens import COLORS, STATUS_STYLES, contrast_ratio
 
 
 def test_sidebar_reaches_every_module_page(window: MainWindow) -> None:
-    assert len(NAV_PAGES) == 9
+    assert len(NAV_PAGES) == 11
     assert "Settings" not in NAV_PAGES and "About" not in NAV_PAGES
     for name in NAV_PAGES:
         window.nav.setCurrentRow(window._nav_rows[name])
@@ -68,11 +68,11 @@ def test_dashboard_shortcuts_open_their_pages(window: MainWindow) -> None:
     window.show_page(0)
     dashboard.tiles["YARA Scanner"].click()
     assert window.current_page_name() == "YARA Scanner"
-    assert len(dashboard.tiles) == 6
+    assert len(dashboard.tiles) == 8
 
 
 def test_every_page_is_built(window: MainWindow) -> None:
-    assert len(window.pages) == len(PAGE_NAMES) == 11
+    assert len(window.pages) == len(PAGE_NAMES) == 13
     assert window.yara_label.text() in {"YARA: available", "YARA: not installed"}
 
 

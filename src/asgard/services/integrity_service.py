@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -13,6 +14,7 @@ from asgard.core.models import FileRecord, ScanSummary
 from asgard.core.ports import PlatformAdapter
 from asgard.core.progress import CancellationToken, ProgressCallback, no_progress
 from asgard.core.session import AnalysisSession
+from asgard.core.timeutil import utc_now_iso
 from asgard.core.walker import ScanOptions
 from asgard.modules.integrity import IntegrityAnalyzer, manifest_digest
 from asgard.modules.metadata import detect_mime
@@ -46,6 +48,14 @@ class CompareOutcome:
     baseline_run_id: str
     comparison: ComparisonResult | None  # None when cancelled
     counts: dict[ChangeType, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class CheckOutcome:
+    """Result of :meth:`IntegrityService.check_baseline`."""
+
+    comparison: ComparisonResult
+    run: RunOutcome | None  # None: nothing worth recording
 
 
 def _summary_dict(summary: ScanSummary) -> dict[str, int]:
@@ -140,7 +150,8 @@ class IntegrityService:
 
     # ---------------------------------------------------------------- compare
 
-    def _load_baseline(self, baseline_run_id: str) -> tuple[BaselineRow, list[FileRecord]]:
+    def load_baseline(self, baseline_run_id: str) -> tuple[BaselineRow, list[FileRecord]]:
+        """A finished baseline that passes its integrity check, with its records."""
         baseline = BaselineRepository(self._db).get_by_run(baseline_run_id)
         if baseline is None:
             raise IntegrityViolationError(f"run {baseline_run_id} is not a baseline")
@@ -153,6 +164,88 @@ class IntegrityService:
             details = "; ".join(f"{f.location}: {f.detail}" for f in findings)
             raise IntegrityViolationError(f"baseline failed its integrity check: {details}")
         return baseline, FileRecordRepository(self._db, self._audit).list_for_run(baseline_run_id)
+
+    def baseline_scan_options(self, baseline_run_id: str) -> ScanOptions:
+        """The scan options a baseline was made with, so that a new scan is comparable."""
+        stored_run = RunRepository(self._db, self._audit).get(baseline_run_id)
+        if stored_run is None:
+            raise IntegrityViolationError(f"run {baseline_run_id} does not exist")
+        bp = stored_run.parameters
+        return ScanOptions(
+            algorithms=tuple(HashAlgorithm(a) for a in bp["algorithms"]),
+            symlink_policy=SymlinkPolicy(bp["symlink_policy"]),
+            exclude_patterns=tuple(bp["exclude_patterns"]),
+            mime_detector=detect_mime,
+        )
+
+    def _analyzer_for(self, baseline_run_id: str) -> IntegrityAnalyzer:
+        return IntegrityAnalyzer(
+            self._adapter, self.baseline_scan_options(baseline_run_id), self._compare_options
+        )
+
+    def _compare_parameters(
+        self, baseline: BaselineRow, analyzer: IntegrityAnalyzer
+    ) -> dict[str, Any]:
+        return {
+            "baseline_run_id": baseline.run_id,
+            "baseline_name": baseline.name,
+            "baseline_manifest_digest": baseline.manifest_digest,
+            **_scan_parameters(analyzer.scan_options, self._compare_options),
+        }
+
+    def check_baseline(
+        self,
+        baseline_run_id: str,
+        record_if: Callable[[ComparisonResult], bool],
+        *,
+        parameters: Mapping[str, Any] | None = None,
+        cancel: CancellationToken | None = None,
+        progress: ProgressCallback = no_progress,
+    ) -> CheckOutcome:
+        """Rescan the baseline's own location; store a run only if ``record_if`` says so.
+
+        For checks that repeat all day: an uneventful one leaves no run behind, so
+        the database does not grow by a full file list every few minutes.
+        """
+        baseline, baseline_records = self.load_baseline(baseline_run_id)
+        analyzer = self._analyzer_for(baseline_run_id)
+        started = utc_now_iso()
+        current = list(analyzer.scan(baseline.root_path, cancel=cancel, progress=progress))
+        comparison = analyzer.compare(baseline_records, current)
+        if not record_if(comparison):
+            return CheckOutcome(comparison, None)
+        params = {
+            **self._compare_parameters(baseline, analyzer),
+            "scan_started_at": started,
+            **(parameters or {}),
+        }
+
+        def work(run_id: str, partial: dict[str, Any]) -> WorkResult:
+            FileRecordRepository(self._db, self._audit).add_many(run_id, current)
+            return self._store_comparison(run_id, baseline_run_id, analyzer, comparison, current)
+
+        outcome = execute_run(
+            self._db, RunType.INTEGRITY_COMPARE, baseline.root_path, analyzer.algorithms, params,
+            work,
+        )  # fmt: skip
+        return CheckOutcome(comparison, outcome)
+
+    def _store_comparison(
+        self,
+        run_id: str,
+        baseline_run_id: str,
+        analyzer: IntegrityAnalyzer,
+        comparison: ComparisonResult,
+        current: list[FileRecord],
+    ) -> WorkResult:
+        ChangeItemRepository(self._db).add_many(run_id, baseline_run_id, comparison.items)
+        summary: dict[str, Any] = {
+            "scan": _summary_dict(analyzer.summary),
+            "changes": {t.value: n for t, n in comparison.counts.items()},
+            "manifest_digest": manifest_digest(current),
+        }
+        had_errors = analyzer.summary.errors > 0 or comparison.counts[ChangeType.ERROR] > 0
+        return WorkResult(summary, had_errors)
 
     def compare_with_baseline(
         self,
@@ -169,24 +262,10 @@ class IntegrityService:
         baseline's hash algorithms, symlink policy and exclusions so that the
         two snapshots are comparable.
         """
-        baseline, baseline_records = self._load_baseline(baseline_run_id)
-        stored_run = RunRepository(self._db, self._audit).get(baseline_run_id)
-        assert stored_run is not None  # guaranteed by _load_baseline
-        bp = stored_run.parameters
-        scan_options = ScanOptions(
-            algorithms=tuple(HashAlgorithm(a) for a in bp["algorithms"]),
-            symlink_policy=SymlinkPolicy(bp["symlink_policy"]),
-            exclude_patterns=tuple(bp["exclude_patterns"]),
-            mime_detector=detect_mime,
-        )
-        analyzer = IntegrityAnalyzer(self._adapter, scan_options, self._compare_options)
+        baseline, baseline_records = self.load_baseline(baseline_run_id)
+        analyzer = self._analyzer_for(baseline_run_id)
         root_path = os.path.abspath(os.fspath(root)) if root else baseline.root_path
-        params = {
-            "baseline_run_id": baseline_run_id,
-            "baseline_name": baseline.name,
-            "baseline_manifest_digest": baseline.manifest_digest,
-            **_scan_parameters(analyzer.scan_options, self._compare_options),
-        }
+        params = self._compare_parameters(baseline, analyzer)
         results: list[ComparisonResult] = []
 
         def work(run_id: str, partial: dict[str, Any]) -> WorkResult:
@@ -200,15 +279,9 @@ class IntegrityService:
 
             FileRecordRepository(self._db, self._audit).add_many(run_id, stream())
             comparison = analyzer.compare(baseline_records, current)
-            ChangeItemRepository(self._db).add_many(run_id, baseline_run_id, comparison.items)
+            result = self._store_comparison(run_id, baseline_run_id, analyzer, comparison, current)
             results.append(comparison)
-            summary: dict[str, Any] = {
-                "scan": _summary_dict(analyzer.summary),
-                "changes": {t.value: n for t, n in comparison.counts.items()},
-                "manifest_digest": manifest_digest(current),
-            }
-            had_errors = analyzer.summary.errors > 0 or comparison.counts[ChangeType.ERROR] > 0
-            return WorkResult(summary, had_errors)
+            return result
 
         outcome = execute_run(
             self._db, RunType.INTEGRITY_COMPARE, root_path, analyzer.algorithms, params, work,

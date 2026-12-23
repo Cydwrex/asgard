@@ -1,5 +1,5 @@
 ﻿; Inno Setup 6 script: Windows installer for Asgard.
-;   iscc /DAppVersion=0.3.1 /DDistDir=..\dist\asgard /DOutputDir=..\.. packaging\windows\asgard.iss
+;   iscc /DAppVersion=0.4.0 /DDistDir=..\dist\asgard /DOutputDir=..\.. packaging\windows\asgard.iss
 ; Produces asgard-setup-windows-x64.exe. The user chooses "only for me" (no
 ; administrator rights) or "for all users". The analysis database and settings
 ; live in the user's AppData folders and are never removed on uninstall.

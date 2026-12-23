@@ -67,11 +67,16 @@ report will contain.
   RSA (PKCS #1 v1.5) or ECDSA signature, SHA-1/256/384/512, chain to a trusted
   root with CA flags, code-signing EKU on the signer, validity at the verified
   time stamp (RFC 3161 or legacy countersignature) or at the current time.
-- Not checked, reported instead of guessed: certificate revocation (CRL/OCSP);
-  catalog signatures (catalog-signed Windows system files show as "not
+- Not checked, reported instead of guessed: catalog signatures (catalog-signed Windows system files show as "not
   signed"); nested signatures beyond the first (counted in the detail);
   page hashes; per-root purpose limits in Microsoft's `authroot.stl`.
   RSA-PSS, MD5 and other algorithms show as "unsupported", never as valid.
+- Certificate revocation is an option that is off by default because it contacts the
+  certificate authority. Every certificate but the root is checked (OCSP, then CRL).
+  Without a usable answer the signature stays "valid" and the detail says that
+  revocation is unknown. Not covered: delta and indirect CRLs, LDAP addresses, and the
+  time-stamping certificate. Authorities may drop entries of expired certificates; the
+  detail says when that applies.
 - A time stamp that does not verify is ignored (noted in the detail); the
   certificates must then be valid now.
 - `signify` is a test-only dependency: CI compares our verdicts with it on
@@ -110,6 +115,17 @@ report will contain.
   database and logs live in the per-user folders, not next to the program.
 - Builds were verified in CI with `--self-check` (offscreen GUI). They have
   not been tried by hand on a physical Windows 10/11 machine.
+
+## Folder monitoring
+
+- Checks run only while Asgard runs (window or system tray); there is no system
+  service. Overdue checks run after the next start.
+- Asgard compares at intervals and does not listen to file-system events: a file that
+  changes and changes back between two checks is not noticed.
+- Every check reads and hashes the whole folder. Choose a longer interval for large
+  folders.
+- Notifications need a system tray (Windows, KDE, Xfce, GNOME with an extension).
+  Without one, news appears inside the window only.
 
 ## Verification status (phase 2)
 

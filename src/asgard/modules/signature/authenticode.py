@@ -24,7 +24,10 @@ Steps, in order:
 The checker fails closed: anything it cannot parse or does not implement is
 reported as ``invalid`` or ``unsupported``, never as ``valid``.
 
-Not covered: certificate revocation (CRL/OCSP), catalog (``.cat``) signatures,
+Certificate revocation needs the network and is a separate, optional step
+(:mod:`asgard.modules.signature.revocation`) that uses the chain found here.
+
+Not covered: catalog (``.cat``) signatures,
 verification of nested signatures beyond the first (they are counted), page
 hashes, and per-root purpose restrictions from Microsoft's ``authroot.stl``.
 """
@@ -199,6 +202,7 @@ class Verification:
     signer: x509.Certificate | None = None
     digest_algorithm: str | None = None
     signed_at: datetime | None = None  # verified time stamp, if any
+    chain: tuple[x509.Certificate, ...] = ()  # signer ... trusted root, once verified
     notes: list[str] = field(default_factory=list)
 
 
@@ -279,7 +283,7 @@ class AuthenticodeVerifier:
             result.notes.append(f"{len(nested)} nested signature(s) present, not verified")
         result.signed_at = self._timestamp(signer_info, pool, result.notes)
         at = result.signed_at or self._now or datetime.now(UTC)
-        self._check_chain(result.signer, pool, at, ExtendedKeyUsageOID.CODE_SIGNING)
+        result.chain = self._check_chain(result.signer, pool, at, ExtendedKeyUsageOID.CODE_SIGNING)
 
     # Time stamps ---------------------------------------------------------------
 
@@ -345,7 +349,8 @@ class AuthenticodeVerifier:
         pool: list[x509.Certificate],
         at: datetime,
         purpose: x509.ObjectIdentifier,
-    ) -> None:
+    ) -> tuple[x509.Certificate, ...]:
+        """The verified chain from ``leaf`` to a trusted root; raises :class:`UntrustedError`."""
         try:
             usages = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
         except x509.ExtensionNotFound:
@@ -356,10 +361,12 @@ class AuthenticodeVerifier:
             )
         current = leaf
         seen: set[bytes] = set()
+        chain: list[x509.Certificate] = []
         for _depth in range(MAX_CHAIN_DEPTH):
             der = current.public_bytes(_DER)
+            chain.append(current)
             if der in self._root_der:
-                return
+                return tuple(chain)
             if der in seen:
                 break
             seen.add(der)
