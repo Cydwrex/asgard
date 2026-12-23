@@ -9,6 +9,7 @@ from typing import Any
 
 from asgard.core.enums import EntryType, ReadStatus, RunType
 from asgard.core.errors import FileAccessError
+from asgard.core.models import FileRecord
 from asgard.core.ports import PlatformAdapter
 from asgard.core.progress import CancellationToken, ProgressCallback, no_progress
 from asgard.core.session import AnalysisSession
@@ -63,7 +64,7 @@ class MetadataService:
 
         def work(run_id: str, partial: dict[str, Any]) -> WorkResult:
             records, found = self._analyzer.analyze(target, cancel=cancel, progress=progress)
-            pe_infos = self._pe_details(target, found)
+            pe_infos = self._pe_details(target, found, records)
             reports.extend(
                 replace(
                     r,
@@ -85,8 +86,11 @@ class MetadataService:
         )
         return MetadataOutcome(outcome, reports)
 
-    def _pe_details(self, target: str, reports: list[MetadataReport]) -> dict[str, PEInfo]:
+    def _pe_details(
+        self, target: str, reports: list[MetadataReport], records: list[FileRecord]
+    ) -> dict[str, PEInfo]:
         """Parse EXE/DLL files (VERSIONINFO, machine, ...) found in the analysis."""
+        fs_names = {r.rel_path: r.fs_rel_path for r in records if r.raw_rel_path}
         found: dict[str, PEInfo] = {}
         is_dir = os.path.isdir(target)
         for r in reports:
@@ -94,7 +98,11 @@ class MetadataService:
                 continue
             if not looks_like_pe(r.rel_path, r.mime_type):
                 continue
-            full = os.path.join(target, *r.rel_path.split("/")) if is_dir else target
+            full = (
+                os.path.join(target, *fs_names.get(r.rel_path, r.rel_path).split("/"))
+                if is_dir
+                else target
+            )
             with contextlib.suppress(FileAccessError):
                 found[r.rel_path] = analyze_pe(self._adapter, full)
         return found

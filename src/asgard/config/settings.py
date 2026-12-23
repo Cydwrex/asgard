@@ -84,12 +84,27 @@ class Settings:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Settings:
-        """Build from a mapping, ignoring unknown keys and keeping defaults for missing ones."""
+        """Build from a mapping, ignoring unknown keys and keeping defaults for missing ones.
+
+        Raises ``ValueError`` when a value has the wrong type (for example a number
+        where a path is expected), so a hand-edited file cannot crash the program.
+        """
+        if not isinstance(data, dict):
+            raise ValueError("settings file must contain a JSON object")
         defaults = cls()
         known = {f: data[f] for f in defaults.to_json() if f in data}
         for key in ("algorithms", "exclude_patterns", "compare_metadata_fields"):
             if key in known:
-                known[key] = tuple(known[key])
+                value = known[key]
+                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                    raise ValueError(f"{key} must be a list of strings")
+                known[key] = tuple(value)
+        for key in ("symlink_policy", "database_path", "language"):
+            if key in known and not isinstance(known[key], str):
+                raise ValueError(f"{key} must be text")
+        tolerance = known.get("time_tolerance_ms", 0)
+        if isinstance(tolerance, bool) or not isinstance(tolerance, int):
+            raise ValueError("time_tolerance_ms must be a whole number")
         return replace(defaults, **known).validated()
 
 

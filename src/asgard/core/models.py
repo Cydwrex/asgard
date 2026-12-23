@@ -57,11 +57,19 @@ class FileRecord:
     mime_type: str | None = None
     error_code: str | None = None
     error_message: str | None = None
+    # The name as the file system spells it, kept only when it differs from
+    # ``rel_path`` (a name that is not valid Unicode, see asgard.core.text).
+    raw_rel_path: str | None = field(default=None, compare=False, repr=False)
 
     @property
     def is_ok(self) -> bool:
         """True only if the entry was read completely and without error."""
         return self.read_status is ReadStatus.OK
+
+    @property
+    def fs_rel_path(self) -> str:
+        """Relative path to open the entry again during the same analysis."""
+        return self.raw_rel_path or self.rel_path
 
 
 @dataclass(frozen=True, slots=True)

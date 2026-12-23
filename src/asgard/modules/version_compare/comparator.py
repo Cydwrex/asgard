@@ -36,6 +36,10 @@ class SnapshotScan:
         """Absolute path of a record (the root itself when a single file was scanned)."""
         if not os.path.isdir(self.root):
             return self.root
+        if "\\" in rel_path:  # maybe an escaped name: open the real one
+            rel_path = next(
+                (r.fs_rel_path for r in self.records if r.rel_path == rel_path), rel_path
+            )
         return os.path.join(self.root, *rel_path.split("/"))
 
 

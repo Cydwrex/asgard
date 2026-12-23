@@ -117,6 +117,8 @@ class SignatureChecker:
             return SignatureResult(
                 SignatureStatus.ERROR, detail=f"{error_code_for(exc)}: {exc.strerror or exc}"
             )
+        if len(data) > MAX_SIGNED_BYTES:  # grew after the size check; never judge a part
+            return SignatureResult(SignatureStatus.ERROR, detail="file too large to check")
         if data[:2] != b"MZ":
             return SignatureResult(SignatureStatus.NOT_PE, detail="no MZ header")
         return self.check_bytes(data)

@@ -137,6 +137,8 @@ class MainWindow(QMainWindow):
         self.job_label = QLabel(tr("Idle"))
         self.statusBar().addWidget(self.job_label, 1)
         self.db_label = QLabel()
+        for label in (self.job_label, self.db_label):  # show paths and titles literally
+            label.setTextFormat(Qt.TextFormat.PlainText)
         self.statusBar().addPermanentWidget(self.db_label)
         self._show_database_path()
         yara_ok, yara_reason = yara_available()

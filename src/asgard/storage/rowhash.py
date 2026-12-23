@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from asgard.core.canonical import hash_mapping
+from asgard.core.text import safe_value
 
 # Content columns per table. Keep in sync with migrations; tests check this.
 HASHED_COLUMNS: dict[str, tuple[str, ...]] = {
@@ -68,7 +69,7 @@ def insert_hashed(conn: sqlite3.Connection, table: str, values: Mapping[str, Any
     unknown = set(values) - set(columns)
     if unknown:
         raise KeyError(f"unknown columns for {table}: {sorted(unknown)}")
-    full = {col: values.get(col) for col in columns}
+    full = {col: safe_value(values.get(col)) for col in columns}
     full["row_hash"] = hash_mapping(full)
     names = ", ".join(full)
     marks = ", ".join(f":{c}" for c in full)

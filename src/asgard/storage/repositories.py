@@ -24,6 +24,7 @@ from asgard.core.enums import (
 from asgard.core.errors import IntegrityViolationError
 from asgard.core.models import FileMetadata, FileRecord
 from asgard.core.session import AnalysisSession
+from asgard.core.text import safe_text, safe_value
 from asgard.core.timeutil import utc_now_iso
 from asgard.storage.audit import AuditEvent, AuditLog
 from asgard.storage.database import Database
@@ -92,7 +93,8 @@ class RunRepository:
         """Insert a RUNNING run and log ``RUN_STARTED``; returns the run id."""
         env = session.environment
         algos = ",".join(a.value for a in algorithms)
-        params = dict(parameters or {})
+        target_path = safe_text(target_path)
+        params = safe_value(dict(parameters or {}))
         with self._db.transaction() as tx:
             tx.execute(
                 "INSERT INTO analysis_runs (id, run_type, status, target_path, hash_algorithms,"
@@ -117,7 +119,7 @@ class RunRepository:
     ) -> None:
         """Record the end of a run and log ``RUN_FINISHED``."""
         finished = utc_now_iso()
-        summary_json = canonical_json(dict(summary or {}))
+        summary_json = canonical_json(safe_value(dict(summary or {})))
         with self._db.transaction() as tx:
             cur = tx.execute(
                 "UPDATE analysis_runs SET status = ?, finished_at = ?, summary_json = ?"
@@ -529,6 +531,7 @@ class ReportRepository:
         audit_seq: int,
     ) -> int:
         """Record an exported file and log ``REPORT_EXPORTED`` in the same transaction."""
+        file_path = safe_text(file_path)
         with self._db.transaction() as tx:
             cur = tx.execute(
                 "INSERT INTO reports (run_id, format, file_path, file_sha256, generated_at,"

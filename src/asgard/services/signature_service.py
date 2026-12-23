@@ -118,7 +118,7 @@ class SignatureService:
                     continue
                 if cancel is not None:
                     cancel.raise_if_cancelled()
-                full = os.path.join(target, *rec.rel_path.split("/")) if is_dir else target
+                full = os.path.join(target, *rec.fs_rel_path.split("/")) if is_dir else target
                 result = self._checker.check(full)
                 if result.status.value == "not_pe":
                     continue

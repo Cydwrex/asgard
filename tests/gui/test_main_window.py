@@ -223,3 +223,12 @@ def test_unknown_language_in_settings_file_is_rejected(tmp_path: Path) -> None:
     store = SettingsStore(path)
     assert store.load().language == "en"
     assert store.load_error
+
+
+def test_file_names_in_messages_are_shown_as_plain_text(window: MainWindow) -> None:
+    # Use a banner owned by the window: a parentless widget collected by Python's
+    # garbage collector can crash Qt during a later test.
+    banner = window.page("File Integrity").banner
+    banner.show_message("error", "<b>evil</b><img src='x'>.txt could not be read")
+    assert banner.label.textFormat() is Qt.TextFormat.PlainText
+    assert "<b>evil</b>" in banner.label.text()

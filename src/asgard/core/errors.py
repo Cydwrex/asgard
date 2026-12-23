@@ -48,3 +48,7 @@ class RunFailedError(AsgardError):
     def __init__(self, run_id: str, message: str) -> None:
         super().__init__(f"run {run_id} failed: {message}")
         self.run_id = run_id
+
+
+class NotRegularFileError(OSError):
+    """A path that should be a regular file is (or became) a link, FIFO, device or folder."""

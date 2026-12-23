@@ -1,6 +1,6 @@
 # Asgard Kullanım Kılavuzu
 
-*Dijital Adli Bilişim ve Yazılım Bütünlüğü Analizcisi · sürüm 0.3.0*
+*Dijital Adli Bilişim ve Yazılım Bütünlüğü Analizcisi · sürüm 0.3.1*
 
 Bu kılavuz, Asgard'ın altı analiz modülünün nasıl kullanılacağını ve sonuçlarının
 nasıl okunacağını örneklerle anlatır. Örneklerdeki çıktılar uygulamanın Türkçe
@@ -32,32 +32,60 @@ arayüzünden alınmıştır; özet değerleri (hash) kısaltılmıştır.
 
 ## 1. Kurulum ve ilk açılış
 
-**Windows 10/11**
+GitHub'daki *Releases* sayfasında her sistem için iki seçenek vardır: kolay kurulum
+için **kurulum dosyası** ve kurulum yapmadan çalıştırmak için **arşiv**.
 
-1. GitHub'daki *Releases* sayfasından `asgard-windows-x64.zip` dosyasını indirin.
-2. Zip dosyasına sağ tıklayıp **Tümünü ayıkla** deyin (örneğin `C:\Asgard` klasörüne).
-3. Klasördeki `asgard.exe` dosyasını çalıştırın. Kurulum gerekmez.
-4. Windows SmartScreen "Windows bilgisayarınızı korudu" derse **Ek bilgi → Yine de
+| Sistem | Kurulum dosyası (önerilen) | Arşiv (kurulumsuz) |
+|---|---|---|
+| Windows 10/11 (64 bit) | `asgard-setup-windows-x64.exe` | `asgard-windows-x64.zip` |
+| Ubuntu 24.04+ / Debian 13+ | `asgard-linux-amd64.deb` | `asgard-linux-x86_64.tar.gz` |
+
+**Windows 10/11, kurulum dosyasıyla**
+
+1. `asgard-setup-windows-x64.exe` dosyasını indirip çalıştırın.
+2. Windows SmartScreen "Windows bilgisayarınızı korudu" derse **Ek bilgi → Yine de
    çalıştır** seçin. (Uygulama ticari bir kod imzalama sertifikasıyla imzalı değildir.)
+3. Kurulum **yalnızca benim için** (yönetici izni gerekmez) veya **tüm kullanıcılar
+   için** yapılabilir. İsterseniz masaüstü kısayolu da oluşturulur.
+4. Başlat menüsünde *Asgard*, *Asgard Kullanım Kılavuzu* ve *Asgard kurulum denetimi*
+   kısayolları bulunur. Kaldırmak için: **Ayarlar → Uygulamalar → Asgard → Kaldır**.
 
-**Linux (x86-64, glibc 2.39 ve üzeri, ör. Ubuntu 24.04)**
+**Windows, zip arşiviyle (kurulumsuz)**
+
+1. `asgard-windows-x64.zip` dosyasına sağ tıklayıp **Tümünü ayıkla** deyin.
+2. Klasördeki `asgard.exe` dosyasını çalıştırın.
+
+**Ubuntu / Debian, .deb paketiyle**
+
+```
+sudo apt install ./asgard-linux-amd64.deb
+```
+
+Gerekli sistem kütüphaneleri otomatik kurulur. Asgard uygulama menüsünde görünür;
+terminalden `asgard` komutuyla da açılır. Kaldırmak için `sudo apt remove asgard`.
+
+**Diğer Linux dağıtımları (x86-64, glibc 2.39 ve üzeri), arşivle**
 
 ```
 tar -xzf asgard-linux-x86_64.tar.gz
 ./asgard/asgard
 ```
 
+Kaldırma işlemi analiz veritabanınızı ve ayarlarınızı **silmez**; bunlar kullanıcı
+klasörünüzde durur, çünkü delil kayıtları içerebilir.
+
 **İndirilen dosyayı doğrulama (önerilir).** Aynı sayfadaki `SHA256SUMS.txt`,
 paketlerin SHA-256 değerlerini içerir. Windows'ta PowerShell ile:
 
 ```
-Get-FileHash .\asgard-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\asgard-setup-windows-x64.exe -Algorithm SHA256
 ```
 
 Çıkan değer `SHA256SUMS.txt` içindekiyle aynıysa dosya indirilirken bozulmamıştır.
 
-**Kurulumun çalıştığını denetleme.** Windows'ta `asgard-cli.exe --self-check`,
-Linux'ta `./asgard/asgard --self-check` komutu tüm modülleri geçici bir klasörde
+**Kurulumun çalıştığını denetleme.** Windows'ta Başlat menüsündeki *Asgard kurulum
+denetimi* kısayolu (veya `asgard-cli.exe --self-check`), Linux'ta `asgard --self-check`
+(arşivde `./asgard/asgard --self-check`) komutu tüm modülleri geçici bir klasörde
 dener ve sonunda `Self-check passed.` yazar.
 
 **Dil seçimi.** Sağ üstteki **Ayarlar** (dişli) → **Genel** sekmesi → **Dil**:
@@ -486,6 +514,16 @@ desenler**'e ekleyin.
 
 **"Sonuçları temizle" kayıtlarımı siler mi?** Hayır. Yalnızca ekranı boşaltır.
 Kayıtlı analizler Analiz Geçmişi'nde ve Raporlar'da durur.
+
+**Bir dosya adında `\xff` gibi bir ifade görüyorum.** Linux'ta dosya adları
+UTF-8 olmak zorunda değildir (örneğin eski Türkçe kodlamayla yazılmış adlar).
+Asgard çözülemeyen her baytı `\xHH` biçiminde gösterir ve dosyayı yine de analiz
+eder; bu, dosyanın değiştiği anlamına gelmez.
+
+**"Artık normal bir dosya değil" veya "dosya okunurken değişti" hatası.**
+Dosya, tarama sırasında bir bağlantıyla (symlink) veya başka bir dosyayla
+değiştirilmiş demektir. Asgard böyle bir dosyayı okumaz ve sonucu güvenilir
+saymaz; analizi tekrar çalıştırın.
 
 **Windows SmartScreen uyarı veriyor.** Uygulama ticari bir sertifikayla imzalı
 olmadığı için normaldir. İndirdiğiniz zip'in SHA-256 değerini `SHA256SUMS.txt` ile

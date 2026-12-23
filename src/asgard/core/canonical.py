@@ -10,6 +10,8 @@ import hashlib
 import json
 from typing import Any
 
+from asgard.core.text import safe_value
+
 GENESIS_HASH = "0" * 64
 
 
@@ -17,9 +19,12 @@ def canonical_json(value: Any) -> str:
     """Serialise ``value`` deterministically: sorted keys, no whitespace, UTF-8 text.
 
     NaN and infinity are rejected because they have no portable JSON form.
+    Strings that are not valid Unicode (lone surrogates from undecodable file
+    names) are escaped by :func:`asgard.core.text.safe_value`; valid text is
+    unchanged, so existing hashes stay the same.
     """
     return json.dumps(
-        value,
+        safe_value(value),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

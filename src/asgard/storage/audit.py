@@ -23,6 +23,7 @@ from typing import Any
 
 from asgard.core.canonical import GENESIS_HASH, canonical_json, sha256_hex
 from asgard.core.session import current_actor
+from asgard.core.text import safe_value
 from asgard.core.timeutil import utc_now_iso
 from asgard.storage.database import Database
 
@@ -140,7 +141,7 @@ class AuditLog:
         prev_hash = GENESIS_HASH if last is None else str(last["entry_hash"])
         ts = utc_now_iso()
         who = actor or current_actor()
-        payload_json = canonical_json(payload)
+        payload_json = canonical_json(safe_value(payload))
         clean_payload = json.loads(payload_json)  # exactly what will be re-read later
         entry_hash = compute_entry_hash(prev_hash, seq, ts, run_id, who, event_type, clean_payload)
         conn.execute(

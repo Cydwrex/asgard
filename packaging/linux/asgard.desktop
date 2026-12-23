@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Asgard
+GenericName=Forensics & Integrity Analyzer
+GenericName[tr]=Adli Bilişim ve Bütünlük Analizcisi
+Comment=Digital forensics and software integrity analysis
+Comment[tr]=Dijital adli bilişim ve yazılım bütünlüğü analizi
+Exec=/opt/asgard/asgard
+Icon=asgard
+Terminal=false
+Categories=Utility;Security;
+StartupWMClass=asgard

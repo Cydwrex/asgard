@@ -186,6 +186,8 @@ class YaraScanner:
                 data = stream.read(self._max + 1)
         except OSError as exc:
             return YaraScanResult(error=f"{error_code_for(exc)}: {exc.strerror or exc}")
+        if len(data) > self._max:  # grew after the size check; never scan only a part
+            return YaraScanResult(skipped=f"larger than {self._max} bytes")
         try:
             found = self._rules.compiled.match(data=data, timeout=self._timeout)
         except yara.TimeoutError:

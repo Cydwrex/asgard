@@ -115,7 +115,7 @@ class YaraService:
                     continue
                 if cancel is not None:
                     cancel.raise_if_cancelled()
-                full = os.path.join(target, *rec.rel_path.split("/")) if is_dir else target
+                full = os.path.join(target, *rec.fs_rel_path.split("/")) if is_dir else target
                 items.append(YaraItem(rec.rel_path, scanner.scan(full)))
                 partial["scanned"] = len(items)
             FileRecordRepository(self._db, AuditLog(self._db)).add_many(run_id, records)

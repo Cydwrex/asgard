@@ -222,3 +222,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Built installers
+/asgard-linux-amd64.deb
+/asgard-setup-windows-x64.exe
